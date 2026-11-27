@@ -2,4 +2,32 @@
 
 :root {
   color-scheme: dark;
+  --ene-bg-base: #060913;
+  --ene-bg-surface: #0c1222;
+  --ene-bg-elevated: #121a2e;
+  --ene-border: rgba(148, 163, 184, 0.14);
+}
+
+body {
+  background-color: var(--ene-bg-base);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.36);
 }

@@ -10,6 +10,7 @@ export interface LearnerProfile {
   learnerName: string;
   nativeLanguage: NativeLanguage;
   englishLevel: EnglishLevelId;
+  confidenceLevel: string;
   learningGoal: string;
   interests: string;
   correctionMode: CorrectionModeId;
@@ -20,6 +21,10 @@ export interface TutorProfile {
   id: TutorId;
   name: string;
   title: string;
+  personality: string;
+  teachingStyle: string;
+  specialization: string;
+  avatarPath: string;
   description: string;
   voiceName: string;
   styleGuidance: string;
@@ -47,6 +52,7 @@ export const NATIVE_LANGUAGES: NativeLanguage[];
 export const ENGLISH_LEVELS: EnglishLevelConfig[];
 export const CORRECTION_MODES: CorrectionModeConfig[];
 export const TUTOR_PROFILES: TutorProfile[];
+export const CONFIDENCE_LEVELS: string[];
 export const LEARNING_GOAL_PRESETS: string[];
 export const DEFAULT_LEARNER_PROFILE: LearnerProfile;
 

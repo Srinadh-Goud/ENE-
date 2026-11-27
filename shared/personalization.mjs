@@ -54,6 +54,10 @@ export const TUTOR_PROFILES = [
     id: 'maya',
     name: 'Maya',
     title: 'Friendly Everyday Companion',
+    personality: 'Warm, relaxed, and genuinely curious',
+    teachingStyle: 'Conversational immersion with gentle nudges',
+    specialization: 'Everyday fluency & daily confidence',
+    avatarPath: '/tutors/maya.jpg',
     description: 'Warm, relaxed everyday conversation partner for building comfort and natural flow.',
     voiceName: 'Aoede',
     styleGuidance:
@@ -63,6 +67,10 @@ export const TUTOR_PROFILES = [
     id: 'anand',
     name: 'Anand',
     title: 'Patient Beginner Coach',
+    personality: 'Calm, reassuring, and unhurried',
+    teachingStyle: 'Supportive scaffolding & simple everyday English',
+    specialization: 'Beginners & overcoming speaking hesitation',
+    avatarPath: '/tutors/anand.jpg',
     description: 'Unhurried, encouraging coach ideal for hesitant speakers and gentle confidence building.',
     voiceName: 'Puck',
     styleGuidance:
@@ -72,6 +80,10 @@ export const TUTOR_PROFILES = [
     id: 'alex',
     name: 'Alex',
     title: 'Professional & Interview Coach',
+    personality: 'Clear, composed, and practical',
+    teachingStyle: 'Structured articulation & concise phrasing',
+    specialization: 'Job interviews, internships & workplace English',
+    avatarPath: '/tutors/alex.jpg',
     description: 'Structured, supportive coach for workplace communication, interviews, and clear articulation.',
     voiceName: 'Charon',
     styleGuidance:
@@ -81,11 +93,21 @@ export const TUTOR_PROFILES = [
     id: 'sofia',
     name: 'Sofia',
     title: 'Engaging Social Companion',
+    personality: 'Expressive, upbeat, and observant',
+    teachingStyle: 'Spontaneous banter & storytelling flow',
+    specialization: 'Social conversations, stories & thinking on your feet',
+    avatarPath: '/tutors/sofia.jpg',
     description: 'Lively, expressive partner for casual banter, storytelling, and spontaneous thinking.',
     voiceName: 'Zephyr',
     styleGuidance:
       'You are lively, expressive, and genuinely curious. Bring natural energy and conversational warmth to everyday topics.',
   },
+];
+
+export const CONFIDENCE_LEVELS = [
+  'Hesitant when speaking aloud',
+  'Building everyday comfort',
+  'Mostly comfortable, want fluency',
 ];
 
 export const LEARNING_GOAL_PRESETS = [
@@ -99,6 +121,7 @@ export const DEFAULT_LEARNER_PROFILE = {
   learnerName: '',
   nativeLanguage: 'Telugu',
   englishLevel: 'Intermediate',
+  confidenceLevel: 'Building everyday comfort',
   learningGoal: 'Everyday fluency & confidence',
   interests: '',
   correctionMode: 'balanced',
@@ -142,11 +165,15 @@ export function sanitizeLearnerProfile(rawProfile) {
   const tutorId = TUTOR_PROFILES.some((t) => t.id === input.tutorId)
     ? input.tutorId
     : DEFAULT_LEARNER_PROFILE.tutorId;
+  const confidenceLevel = CONFIDENCE_LEVELS.includes(input.confidenceLevel)
+    ? input.confidenceLevel
+    : DEFAULT_LEARNER_PROFILE.confidenceLevel;
 
   return {
     learnerName: sanitizeShortText(input.learnerName, 50, ''),
     nativeLanguage,
     englishLevel,
+    confidenceLevel,
     learningGoal: sanitizeShortText(input.learningGoal, 140, DEFAULT_LEARNER_PROFILE.learningGoal),
     interests: sanitizeShortText(input.interests, 160, ''),
     correctionMode,
