@@ -24,33 +24,33 @@ export function TutorGrid({
             key={tutor.id}
             className={`flex flex-col justify-between p-5 transition ${
               isSelected
-                ? 'border-cyan-500/70 bg-gradient-to-b from-cyan-950/30 to-[#0c1222]'
-                : 'hover:border-slate-700'
+                ? 'border-[#007D80] bg-[#E6F3F3]/35 ring-1 ring-[#007D80]/20'
+                : 'hover:border-[#C9C3B8]'
             }`}
           >
             <div>
               <div className="flex items-start justify-between gap-3">
                 <TutorPortrait tutor={tutor} size="md" />
-                <Badge tone={isSelected ? 'cyan' : 'slate'}>Voice: {tutor.voiceName}</Badge>
+                <Badge tone={isSelected ? 'cyan' : 'slate'}>AI · {tutor.voiceName}</Badge>
               </div>
 
               <div className="mt-4">
-                <h3 className="text-base font-semibold text-white">{tutor.name}</h3>
-                <p className="text-xs font-medium text-cyan-300">{tutor.title}</p>
+                <h3 className="text-base font-semibold text-[#172335]">{tutor.name}</h3>
+                <p className="text-xs font-medium text-[#007D80]">{tutor.title}</p>
               </div>
 
               <dl className="mt-3 space-y-2 text-xs">
                 <div>
-                  <dt className="text-slate-500">Personality</dt>
-                  <dd className="text-slate-300">{tutor.personality}</dd>
+                  <dt className="text-[#657080]">Personality</dt>
+                  <dd className="text-[#172335]">{tutor.personality}</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Teaching style</dt>
-                  <dd className="text-slate-300">{tutor.teachingStyle}</dd>
+                  <dt className="text-[#657080]">Teaching style</dt>
+                  <dd className="text-[#172335]">{tutor.teachingStyle}</dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Specialization</dt>
-                  <dd className="text-slate-300">{tutor.specialization}</dd>
+                  <dt className="text-[#657080]">Specialization</dt>
+                  <dd className="text-[#172335]">{tutor.specialization}</dd>
                 </div>
               </dl>
             </div>

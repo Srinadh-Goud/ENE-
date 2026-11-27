@@ -44,6 +44,7 @@ export function DiagnosticsPanel({ diagnostics, onCopyReport }: DiagnosticsPanel
     { label: 'AudioContext state', value: diagnostics.audioContextState },
     { label: 'Input audio chunks sent', value: String(diagnostics.inputChunksSent) },
     { label: 'Output audio chunks received', value: String(diagnostics.outputChunksReceived) },
+    { label: 'Video frames shared', value: String(diagnostics.videoFramesSent ?? 0) },
     {
       label: 'Playback queue status',
       value: `${diagnostics.playbackQueueStatus} (${diagnostics.playbackActiveNodes} active)`,
@@ -58,17 +59,17 @@ export function DiagnosticsPanel({ diagnostics, onCopyReport }: DiagnosticsPanel
   ];
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/70">
+    <section className="rounded-2xl border border-[#E0DCD5] bg-[#FFFFFF]">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="flex items-center gap-2 text-sm font-medium text-slate-200 hover:text-white"
+          className="flex items-center gap-2 text-sm font-medium text-[#172335] hover:text-[#007D80]"
         >
-          <span className="inline-block w-4 text-center text-slate-400">{expanded ? '▾' : '▸'}</span>
+          <span className="inline-block w-4 text-center text-[#657080]">{expanded ? '▾' : '▸'}</span>
           Runtime Diagnostics
-          <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
+          <span className="rounded-full border border-[#E0DCD5] bg-[#F5F2EC] px-2.5 py-0.5 text-xs text-[#657080]">
             {diagnostics.inputChunksSent} in / {diagnostics.outputChunksReceived} out
           </span>
         </button>
@@ -76,22 +77,22 @@ export function DiagnosticsPanel({ diagnostics, onCopyReport }: DiagnosticsPanel
         <button
           type="button"
           onClick={handleCopy}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+          className="rounded-lg border border-[#E0DCD5] bg-[#F9F7F3] px-3 py-1.5 text-xs font-medium text-[#172335] transition hover:bg-[#EFEBE3]"
         >
           {copied ? 'Copied Safe Report' : 'Copy Diagnostic Report'}
         </button>
       </div>
 
       {expanded && (
-        <div className="border-t border-slate-800 px-4 py-3">
+        <div className="border-t border-[#E0DCD5] px-4 py-3">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
             {rows.map((row) => (
               <div
                 key={row.label}
-                className="flex items-baseline justify-between gap-3 border-b border-slate-800/60 pb-1.5"
+                className="flex items-baseline justify-between gap-3 border-b border-[#E0DCD5]/60 pb-1.5"
               >
-                <dt className="text-slate-400">{row.label}</dt>
-                <dd className="max-w-[60%] truncate text-right font-mono text-slate-200" title={row.value}>
+                <dt className="text-[#657080]">{row.label}</dt>
+                <dd className="max-w-[60%] truncate text-right font-mono text-[#172335]" title={row.value}>
                   {row.value}
                 </dd>
               </div>

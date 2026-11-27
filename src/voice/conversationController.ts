@@ -85,6 +85,7 @@ function createInitialDiagnostics(): RuntimeDiagnostics {
     tutorId: null,
     tutorName: null,
     voiceName: null,
+    videoFramesSent: 0,
   };
 }
 
@@ -675,6 +676,63 @@ export class ConversationController {
     }
     this.emit();
     return this.micMuted;
+  }
+
+  sendTextMessage(rawText: string): boolean {
+    const clean = rawText.trim();
+    if (!clean || !this.ws || this.ws.readyState !== 1 || !this.diagnostics.providerReady) {
+      return false;
+    }
+    if (
+      this.state !== 'READY' &&
+      this.state !== 'GREETING' &&
+      this.state !== 'LISTENING' &&
+      this.state !== 'THINKING' &&
+      this.state !== 'SPEAKING' &&
+      this.state !== 'INTERRUPTED'
+    ) {
+      return false;
+    }
+    this.userSpeechAt = Date.now();
+    this.ws.send(JSON.stringify({ type: 'text', text: clean }));
+    this.enterThinking(this.epoch);
+    return true;
+  }
+
+  sendVideoFrame(base64Jpeg: string): boolean {
+    if (!base64Jpeg || !this.ws || this.ws.readyState !== 1 || !this.diagnostics.providerReady) {
+      return false;
+    }
+    if (
+      this.state !== 'READY' &&
+      this.state !== 'GREETING' &&
+      this.state !== 'LISTENING' &&
+      this.state !== 'THINKING' &&
+      this.state !== 'SPEAKING' &&
+      this.state !== 'INTERRUPTED'
+    ) {
+      return false;
+    }
+    this.ws.send(
+      JSON.stringify({
+        type: 'video',
+        data: base64Jpeg,
+        mimeType: 'image/jpeg',
+        visualAwarenessEnabled: true,
+      })
+    );
+    this.diagnostics.videoFramesSent = (this.diagnostics.videoFramesSent ?? 0) + 1;
+    this.emit();
+    return true;
+  }
+
+  async setSpeakerSinkId(deviceId: string): Promise<boolean> {
+    const ctx = this.audioContext as (AudioContextLike & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (!ctx || typeof ctx.setSinkId !== 'function') {
+      return false;
+    }
+    await ctx.setSinkId(deviceId);
+    return true;
   }
 
   endCall(): void {

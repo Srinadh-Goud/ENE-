@@ -12,6 +12,7 @@ import {
   type TutorId,
 } from '../../shared/personalization.mjs';
 import { TutorGrid } from '../components/TutorGrid.tsx';
+import { EneLogo } from '../components/ui/EneLogo.tsx';
 import { Badge, Button, Card, FieldLabel, SelectInput, TextInput } from '../components/ui/Primitives.tsx';
 
 interface OnboardingPageProps {
@@ -31,31 +32,31 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
   };
 
   return (
-    <div className="min-h-screen bg-[#060913] px-4 py-8 text-slate-100 sm:px-6">
+    <div className="min-h-screen bg-[#F9F7F3] px-4 py-8 text-[#172335] sm:px-6">
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <Badge tone="cyan">Step {step} of {TOTAL_STEPS}</Badge>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">
-              Personalize your ENE companion
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              These preferences shape how your AI tutor speaks, adapts, and supports you. You can
-              skip optional fields or change anything later in Settings.
-            </p>
-          </div>
+          <EneLogo size="md" showFullName />
           <Button variant="ghost" size="sm" onClick={onSkip}>
-            Skip to Dashboard
+            Skip to Home
           </Button>
         </div>
 
-        {/* Step progress bar */}
+        <div>
+          <Badge tone="cyan">Step {step} of {TOTAL_STEPS}</Badge>
+          <h1 className="mt-2 font-editorial text-2xl font-semibold tracking-tight text-[#172335] sm:text-3xl">
+            Personalize your ENE companion
+          </h1>
+          <p className="mt-1 text-sm text-[#657080]">
+            Tell us how you prefer to practice. Every preference can be updated anytime in Settings.
+          </p>
+        </div>
+
         <div className="grid grid-cols-4 gap-2">
           {[1, 2, 3, 4].map((idx) => (
             <div
               key={idx}
               className={`h-1.5 rounded-full transition-colors ${
-                idx <= step ? 'bg-gradient-to-r from-blue-500 to-cyan-400' : 'bg-slate-800'
+                idx <= step ? 'bg-[#007D80]' : 'bg-[#E0DCD5]'
               }`}
             />
           ))}
@@ -65,14 +66,13 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
           {step === 1 && (
             <div className="space-y-5">
               <div>
-                <h2 className="text-lg font-semibold text-white">Who are you & what is your native language?</h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  Knowing your preferred language lets your tutor help naturally when you mix words
-                  or want an explanation.
+                <h2 className="text-lg font-semibold text-[#172335]">Your name & native language</h2>
+                <p className="mt-1 text-sm text-[#657080]">
+                  Your tutor uses your native language only to help explain or translate when needed.
                 </p>
               </div>
 
-              <FieldLabel label="Preferred Name (Optional)" hint="Used by your tutor in greetings and conversation.">
+              <FieldLabel label="Preferred Name (Optional)">
                 <TextInput
                   maxLength={50}
                   value={draft.learnerName}
@@ -82,7 +82,7 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
               </FieldLabel>
 
               <div>
-                <span className="mb-2 block text-xs font-medium text-slate-300">Native Language</span>
+                <span className="mb-2 block text-xs font-medium text-[#172335]">Native Language</span>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {NATIVE_LANGUAGES.map((lang) => {
                     const selected = draft.nativeLanguage === lang;
@@ -93,8 +93,8 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
                         onClick={() => patchDraft({ nativeLanguage: lang as NativeLanguage })}
                         className={`rounded-xl border px-4 py-3 text-left text-sm font-medium transition ${
                           selected
-                            ? 'border-cyan-500 bg-cyan-950/50 text-white'
-                            : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700'
+                            ? 'border-[#007D80] bg-[#E6F3F3] text-[#005D60]'
+                            : 'border-[#E0DCD5] bg-[#FFFFFF] text-[#172335] hover:bg-[#F5F2EC]'
                         }`}
                       >
                         {lang}
@@ -109,14 +109,14 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
           {step === 2 && (
             <div className="space-y-5">
               <div>
-                <h2 className="text-lg font-semibold text-white">Current comfort & English level</h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  Your tutor adjusts vocabulary, sentence length, and pacing to match your comfort.
+                <h2 className="text-lg font-semibold text-[#172335]">Current English comfort & level</h2>
+                <p className="mt-1 text-sm text-[#657080]">
+                  Your tutor adapts vocabulary and pacing naturally to your comfort.
                 </p>
               </div>
 
               <div>
-                <span className="mb-2 block text-xs font-medium text-slate-300">English Proficiency</span>
+                <span className="mb-2 block text-xs font-medium text-[#172335]">English Proficiency</span>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {ENGLISH_LEVELS.map((level) => {
                     const selected = draft.englishLevel === level.id;
@@ -127,12 +127,12 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
                         onClick={() => patchDraft({ englishLevel: level.id as EnglishLevelId })}
                         className={`rounded-xl border p-4 text-left transition ${
                           selected
-                            ? 'border-cyan-500 bg-cyan-950/40 text-white'
-                            : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700'
+                            ? 'border-[#007D80] bg-[#E6F3F3]/70 text-[#172335]'
+                            : 'border-[#E0DCD5] bg-[#FFFFFF] text-[#172335] hover:bg-[#F5F2EC]'
                         }`}
                       >
                         <p className="text-sm font-semibold">{level.label}</p>
-                        <p className="mt-1 text-xs leading-relaxed text-slate-400">{level.guidance}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-[#657080]">{level.guidance}</p>
                       </button>
                     );
                   })}
@@ -157,18 +157,17 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
           {step === 3 && (
             <div className="space-y-5">
               <div>
-                <h2 className="text-lg font-semibold text-white">Your goals & conversation interests</h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  Pick a focus area or share topics you genuinely enjoy talking about.
+                <h2 className="text-lg font-semibold text-[#172335]">Communication goals & interests</h2>
+                <p className="mt-1 text-sm text-[#657080]">
+                  Choose a focus area and topics you enjoy talking about.
                 </p>
               </div>
 
-              <FieldLabel label="Primary Learning Goal">
+              <FieldLabel label="Primary Communication Goal">
                 <TextInput
                   maxLength={140}
                   value={draft.learningGoal}
                   onChange={(e) => patchDraft({ learningGoal: e.target.value })}
-                  placeholder="What would you like to practice?"
                 />
               </FieldLabel>
 
@@ -180,8 +179,8 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
                     onClick={() => patchDraft({ learningGoal: preset })}
                     className={`rounded-full border px-3 py-1.5 text-xs transition ${
                       draft.learningGoal === preset
-                        ? 'border-cyan-500 bg-cyan-950/50 text-cyan-200'
-                        : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                        ? 'border-[#007D80] bg-[#E6F3F3] text-[#005D60]'
+                        : 'border-[#E0DCD5] bg-[#FFFFFF] text-[#657080] hover:bg-[#F5F2EC]'
                     }`}
                   >
                     {preset}
@@ -189,15 +188,12 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
                 ))}
               </div>
 
-              <FieldLabel
-                label="Conversation Interests (Optional)"
-                hint="Helps your tutor bring up relatable everyday topics."
-              >
+              <FieldLabel label="Conversation Interests (Optional)">
                 <TextInput
                   maxLength={160}
                   value={draft.interests}
                   onChange={(e) => patchDraft({ interests: e.target.value })}
-                  placeholder="e.g., Movies, cricket, technology, college life, travel"
+                  placeholder="e.g., Movies, cricket, technology, college life"
                 />
               </FieldLabel>
             </div>
@@ -206,9 +202,9 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
           {step === 4 && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-lg font-semibold text-white">Choose your tutor & feedback style</h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  Each tutor uses a distinct verified Gemini Live voice and conversational approach.
+                <h2 className="text-lg font-semibold text-[#172335]">Choose your AI tutor & feedback style</h2>
+                <p className="mt-1 text-sm text-[#657080]">
+                  Select the voice and style you feel most comfortable speaking with.
                 </p>
               </div>
 
@@ -219,7 +215,7 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
               />
 
               <div>
-                <span className="mb-2 block text-xs font-medium text-slate-300">
+                <span className="mb-2 block text-xs font-medium text-[#172335]">
                   Grammar Correction Preference
                 </span>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -232,12 +228,12 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
                         onClick={() => patchDraft({ correctionMode: mode.id as CorrectionModeId })}
                         className={`rounded-xl border p-3.5 text-left transition ${
                           selected
-                            ? 'border-cyan-500 bg-cyan-950/40 text-white'
-                            : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700'
+                            ? 'border-[#007D80] bg-[#E6F3F3]/70 text-[#172335]'
+                            : 'border-[#E0DCD5] bg-[#FFFFFF] text-[#172335] hover:bg-[#F5F2EC]'
                         }`}
                       >
                         <p className="text-sm font-semibold">{mode.label}</p>
-                        <p className="mt-1 text-xs leading-relaxed text-slate-400">{mode.description}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-[#657080]">{mode.description}</p>
                       </button>
                     );
                   })}
@@ -246,7 +242,7 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
             </div>
           )}
 
-          <div className="mt-8 flex items-center justify-between border-t border-slate-800 pt-5">
+          <div className="mt-8 flex items-center justify-between border-t border-[#E0DCD5] pt-5">
             <Button
               variant="secondary"
               disabled={step === 1}
@@ -260,9 +256,7 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
                 Continue
               </Button>
             ) : (
-              <Button onClick={() => onComplete(draft)}>
-                Save & Enter Dashboard
-              </Button>
+              <Button onClick={() => onComplete(draft)}>Save & Start</Button>
             )}
           </div>
         </Card>

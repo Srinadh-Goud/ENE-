@@ -18,6 +18,7 @@ import {
   TheaterIcon,
   WaveformIcon,
 } from '../ui/Icons.tsx';
+import { EneLogo } from '../ui/EneLogo.tsx';
 import { Badge, Button } from '../ui/Primitives.tsx';
 
 interface AppShellProps {
@@ -62,23 +63,20 @@ export function AppShell({
   };
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between">
+    <div className="flex h-full flex-col justify-between bg-[#FFFFFF]">
       <div>
-        {/* Brand */}
-        <div className="flex items-center justify-between gap-2 px-3 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-[#E0DCD5] px-3.5 py-4">
           <button
             type="button"
             onClick={() => handleSelect('landing')}
-            className="flex items-center gap-2.5 text-left"
+            className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007D80]/40 rounded-lg"
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 via-cyan-500 to-violet-500 text-xs font-bold text-white">
-              E
-            </div>
-            {!collapsed && (
-              <div className="min-w-0">
-                <p className="text-sm font-semibold tracking-tight text-white">ENE</p>
-                <p className="truncate text-[10px] text-slate-400">Think freely. Speak confidently.</p>
+            {collapsed ? (
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#007D80] font-editorial text-sm font-semibold text-[#F9F7F3]">
+                E
               </div>
+            ) : (
+              <EneLogo size="sm" showFullName />
             )}
           </button>
 
@@ -86,7 +84,7 @@ export function AppShell({
             type="button"
             onClick={() => setCollapsed((c) => !c)}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:inline-flex"
+            className="hidden rounded-lg p-1.5 text-[#657080] hover:bg-[#F3EFE8] hover:text-[#172335] lg:inline-flex"
           >
             {collapsed ? (
               <ChevronRightIcon className="h-4 w-4" />
@@ -96,8 +94,7 @@ export function AppShell({
           </button>
         </div>
 
-        {/* Navigation Links */}
-        <nav className="mt-2 space-y-1 px-2" aria-label="Main navigation">
+        <nav className="mt-3 space-y-1 px-2.5" aria-label="Main navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = route === item.route;
@@ -107,16 +104,16 @@ export function AppShell({
                 type="button"
                 onClick={() => handleSelect(item.route)}
                 title={collapsed ? item.label : undefined}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm transition ${
                   active
-                    ? 'bg-gradient-to-r from-blue-600/20 to-cyan-500/15 font-medium text-cyan-200 border border-cyan-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 border border-transparent'
+                    ? 'border border-[#B8DFE0] bg-[#E6F3F3] font-medium text-[#005D60]'
+                    : 'border border-transparent text-[#657080] hover:bg-[#F5F2EC] hover:text-[#172335]'
                 }`}
               >
-                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-cyan-300' : ''}`} />
+                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#007D80]' : ''}`} />
                 {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
                 {!collapsed && item.liveBadge && isCallActive && (
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="h-2 w-2 rounded-full bg-[#15803D] animate-pulse" />
                 )}
               </button>
             );
@@ -124,23 +121,18 @@ export function AppShell({
         </nav>
       </div>
 
-      {/* Quick Start Live Call footer */}
-      <div className="border-t border-slate-800/80 p-3">
+      <div className="border-t border-[#E0DCD5] p-3">
         {!collapsed ? (
-          <Button
-            size="sm"
-            className="w-full"
-            onClick={() => handleSelect('live')}
-          >
+          <Button size="sm" className="w-full" onClick={() => handleSelect('live')}>
             <PhoneIcon className="h-3.5 w-3.5" />
-            {isCallActive ? 'Return to Call' : 'Live Companion'}
+            {isCallActive ? 'Return to Call' : 'Start Conversation'}
           </Button>
         ) : (
           <button
             type="button"
             title="Live Companion"
             onClick={() => handleSelect('live')}
-            className="flex w-full items-center justify-center rounded-xl bg-cyan-600 p-2.5 text-white hover:bg-cyan-500"
+            className="flex w-full items-center justify-center rounded-xl bg-[#007D80] p-2.5 text-white hover:bg-[#006669]"
           >
             <PhoneIcon className="h-4 w-4" />
           </button>
@@ -150,43 +142,39 @@ export function AppShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-[#060913] text-slate-100">
-      {/* Desktop Sidebar */}
+    <div className="flex min-h-screen bg-[#F9F7F3] text-[#172335]">
       <aside
-        className={`hidden shrink-0 border-r border-slate-800/80 bg-[#080d1a] transition-all duration-200 lg:block ${
+        className={`hidden shrink-0 border-r border-[#E0DCD5] bg-[#FFFFFF] transition-all duration-200 lg:block ${
           collapsed ? 'w-16' : 'w-64'
         }`}
       >
         <div className="sticky top-0 h-screen">{sidebarContent}</div>
       </aside>
 
-      {/* Mobile Drawer Overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm"
+            className="fixed inset-0 bg-[#172335]/35"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 w-72 border-r border-slate-800 bg-[#080d1a]">
+          <aside className="relative z-10 w-72 border-r border-[#E0DCD5] bg-[#FFFFFF]">
             {sidebarContent}
           </aside>
         </div>
       )}
 
-      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile Header */}
-        <header className="flex items-center justify-between border-b border-slate-800/80 bg-[#080d1a]/90 px-4 py-3 backdrop-blur-sm lg:hidden">
+        <header className="flex items-center justify-between border-b border-[#E0DCD5] bg-[#FFFFFF] px-4 py-3 lg:hidden">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
-              className="rounded-lg border border-slate-800 p-2 text-slate-300"
+              className="rounded-lg border border-[#E0DCD5] p-2 text-[#172335]"
             >
               <MenuIcon className="h-4 w-4" />
             </button>
-            <span className="text-sm font-semibold text-white">ENE</span>
+            <EneLogo size="sm" />
           </div>
 
           <Button size="sm" onClick={() => handleSelect('live')}>
@@ -195,13 +183,12 @@ export function AppShell({
           </Button>
         </header>
 
-        {/* Persistent Active Call Bar when viewing other pages */}
         {isCallActive && route !== 'live' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/30 bg-emerald-950/40 px-5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#BBE5CE] bg-[#ECF8F1] px-5 py-2.5 text-xs">
             <div className="flex items-center gap-2.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="font-medium text-emerald-100">
-                Live call active with {activeTutorName}
+              <span className="h-2 w-2 rounded-full bg-[#15803D] animate-pulse" />
+              <span className="font-medium text-[#172335]">
+                Live conversation active with {activeTutorName}
               </span>
               <Badge tone="emerald">{callState}</Badge>
             </div>

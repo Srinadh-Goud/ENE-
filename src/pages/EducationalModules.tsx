@@ -25,10 +25,10 @@ import type { LearnerMemoryState } from '../storage/learnerMemory.ts';
 
 function PhaseENotice({ moduleName }: { moduleName: string }) {
   return (
-    <div className="rounded-xl border border-violet-500/30 bg-violet-950/30 px-4 py-3 text-xs leading-relaxed text-violet-200">
-      <strong className="font-semibold">{moduleName} interface preview:</strong> This layout and
-      input workspace are prepared for <strong>Phase E</strong>. Live AI generation and evaluation
-      for this studio are intentionally disabled until Phase E so no fabricated results are shown.
+    <div className="rounded-xl border border-[#DDD6EE] bg-[#F4F1FA] px-4 py-3 text-xs leading-relaxed text-[#55417A]">
+      <strong className="font-semibold">{moduleName} workspace ready:</strong> This interface is
+      prepared for <strong>Phase E</strong>. Automated scoring and module AI generation are
+      disabled until Phase E so no simulated results are shown.
     </div>
   );
 }
@@ -60,15 +60,15 @@ export function RoleplayStudioPage({ onStartLiveCall }: { onStartLiveCall: () =>
             <Card
               key={sc.title}
               className={`flex flex-col justify-between p-5 ${
-                isSelected ? 'border-cyan-500/60' : ''
+                isSelected ? 'border-[#007D80]' : ''
               }`}
             >
               <div>
-                <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-cyan-300">
+                <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#E6F3F3] text-[#007D80]">
                   <TheaterIcon className="h-4 w-4" />
                 </div>
-                <h3 className="text-sm font-semibold text-white">{sc.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{sc.goal}</p>
+                <h3 className="text-sm font-semibold text-[#172335]">{sc.title}</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#657080]">{sc.goal}</p>
               </div>
               <div className="mt-4 flex gap-2">
                 <Button
@@ -78,7 +78,7 @@ export function RoleplayStudioPage({ onStartLiveCall }: { onStartLiveCall: () =>
                 >
                   {isSelected ? 'Selected' : 'Preview'}
                 </Button>
-                <Button variant="ghost" size="sm" disabled title="Automated scenario launch coming in Phase E">
+                <Button variant="ghost" size="sm" disabled>
                   Phase E
                 </Button>
               </div>
@@ -88,9 +88,9 @@ export function RoleplayStudioPage({ onStartLiveCall }: { onStartLiveCall: () =>
       </div>
 
       <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
-        <div className="text-xs text-slate-300">
-          Want to practice <strong>{selected}</strong> right now? You can bring it up directly in
-          the Live Companion room.
+        <div className="text-xs text-[#657080]">
+          Want to practice <strong className="text-[#172335]">{selected}</strong> right now? Bring
+          it up directly in the Live Companion room.
         </div>
         <Button size="sm" onClick={onStartLiveCall}>
           <PhoneIcon className="h-3.5 w-3.5" />
@@ -132,20 +132,18 @@ export function NativeBridgePage({ defaultLanguage }: { defaultLanguage: string 
               value={thought}
               onChange={(e) => setThought(e.target.value)}
               placeholder={`Type a sentence or thought in ${sourceLang} (romanized or native script)...`}
-              className="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 p-3.5 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] p-3.5 text-sm text-[#172335] placeholder-[#8A94A3] focus:border-[#007D80] focus:outline-none focus:ring-2 focus:ring-[#007D80]/15"
             />
           </FieldLabel>
 
-          <Button disabled title="AI translation bridge will connect in Phase E">
-            Translate & Explain (Phase E)
-          </Button>
+          <Button disabled>Translate & Explain (Phase E)</Button>
         </Card>
 
         <Card className="p-6">
           <EmptyState
             icon={<LanguagesIcon className="h-5 w-5" />}
             title="AI Language Bridge awaits Phase E"
-            description="When Phase E connects the text-generation endpoint, this panel will display natural English phrasing, a simpler alternative, key vocabulary, and an explanation in your chosen language."
+            description="When Phase E connects the structured text endpoint, natural English phrasings, simpler alternatives, and native-language explanations will appear here."
           />
         </Card>
       </div>
@@ -172,19 +170,17 @@ export function GrammarStudioPage() {
               value={sentence}
               onChange={(e) => setSentence(e.target.value)}
               placeholder="Write an English sentence you want feedback on..."
-              className="w-full rounded-xl border border-slate-700/80 bg-slate-950/80 p-3.5 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] p-3.5 text-sm text-[#172335] placeholder-[#8A94A3] focus:border-[#007D80] focus:outline-none focus:ring-2 focus:ring-[#007D80]/15"
             />
           </FieldLabel>
-          <Button disabled title="Structured AI grammar analysis will connect in Phase E">
-            Analyze Sentence (Phase E)
-          </Button>
+          <Button disabled>Analyze Sentence (Phase E)</Button>
         </Card>
 
         <Card className="p-6">
           <EmptyState
             icon={<SpellCheckIcon className="h-5 w-5" />}
             title="Structured feedback output ready for Phase E"
-            description="Corrected sentence, mistake category, plain explanation, natural alternative, and optional practice drill will render here once Phase E analysis is connected."
+            description="Corrected sentence, mistake category, plain explanation, and natural alternatives will render here once Phase E analysis is connected."
           />
         </Card>
       </div>
@@ -220,7 +216,7 @@ export function VocabularyVaultPage() {
         <EmptyState
           icon={<BookIcon className="h-5 w-5" />}
           title="Your Vocabulary Vault is empty"
-          description="No placeholder words are seeded. In Phase E, useful phrases discovered during your live conversations will appear here with context and sentence practice."
+          description="No placeholder words are seeded. In Phase E, useful phrases discovered during your live conversations will appear here."
         />
       </Card>
     </div>
@@ -238,11 +234,11 @@ export function PronunciationLabPage() {
       <PhaseENotice moduleName="Pronunciation Lab" />
 
       <Card className="space-y-5 p-6">
-        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-          <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+        <div className="rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-4">
+          <p className="text-xs font-medium uppercase tracking-wider text-[#657080]">
             Practice Prompt Slot
           </p>
-          <p className="mt-1.5 text-base font-medium text-white">
+          <p className="mt-1.5 text-base font-medium text-[#172335]">
             "Could you clarify the schedule for tomorrow’s team meeting?"
           </p>
         </div>
@@ -294,38 +290,38 @@ export function ProgressAnalyticsPage({ memory }: { memory: LearnerMemoryState }
     <div className="space-y-6">
       <SectionHeader
         title="Progress Analytics"
-        subtitle="Measured strictly from your actual stored sessions—never fabricated streaks or scores."
+        subtitle="Calculated strictly from your actual stored sessions—never fabricated streaks or scores."
         action={<Badge tone="cyan">Measured Local Data</Badge>}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="p-5">
-          <p className="text-xs text-slate-400">Recorded Sessions</p>
-          <p className="mt-2 text-2xl font-semibold text-white">{totalSessions}</p>
-          <p className="mt-1 text-[11px] text-slate-500">Actual local session count</p>
+          <p className="text-xs text-[#657080]">Recorded Sessions</p>
+          <p className="mt-2 font-editorial text-3xl font-semibold text-[#172335]">{totalSessions}</p>
+          <p className="mt-1 text-[11px] text-[#657080]">Actual local session count</p>
         </Card>
 
         <Card className="p-5">
-          <p className="text-xs text-slate-400">Total Call Duration</p>
-          <p className="mt-2 text-2xl font-semibold text-white">
+          <p className="text-xs text-[#657080]">Total Call Duration</p>
+          <p className="mt-2 font-editorial text-3xl font-semibold text-[#172335]">
             {mins}m {secs}s
           </p>
-          <p className="mt-1 text-[11px] text-slate-500">Measured active call time</p>
+          <p className="mt-1 text-[11px] text-[#657080]">Measured active call time</p>
         </Card>
 
         <Card className="p-5">
-          <p className="text-xs text-slate-400">Captured Transcript Turns</p>
-          <p className="mt-2 text-2xl font-semibold text-white">{totalTurns}</p>
-          <p className="mt-1 text-[11px] text-slate-500">User & tutor turns stored</p>
+          <p className="text-xs text-[#657080]">Captured Transcript Turns</p>
+          <p className="mt-2 font-editorial text-3xl font-semibold text-[#172335]">{totalTurns}</p>
+          <p className="mt-1 text-[11px] text-[#657080]">User & tutor turns stored</p>
         </Card>
 
         <Card className="p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-slate-400">Vocab & Mistake Metrics</p>
+            <p className="text-xs text-[#657080]">Vocab & Mistake Metrics</p>
             <PhaseEBadge />
           </div>
-          <p className="mt-2 text-2xl font-semibold text-slate-500">—</p>
-          <p className="mt-1 text-[11px] text-slate-500">Available after Phase E extraction</p>
+          <p className="mt-2 font-editorial text-3xl font-semibold text-[#657080]">—</p>
+          <p className="mt-1 text-[11px] text-[#657080]">Available after Phase E extraction</p>
         </Card>
       </div>
 

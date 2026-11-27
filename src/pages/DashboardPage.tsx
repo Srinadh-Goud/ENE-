@@ -21,6 +21,13 @@ interface DashboardPageProps {
   onStartLiveCall: () => void;
 }
 
+export function getTimeBasedGreeting(date: Date = new Date()): string {
+  const hour = date.getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -36,82 +43,85 @@ export function DashboardPage({
   const tutor = getTutorProfile(memory.profile.tutorId);
   const correction = getCorrectionModeConfig(memory.profile.correctionMode);
   const recentSessions = memory.sessions.slice(0, 3);
+  const greetingPrefix = getTimeBasedGreeting();
+  const greetingTitle = memory.profile.learnerName
+    ? `${greetingPrefix}, ${memory.profile.learnerName}`
+    : `${greetingPrefix}`;
 
-  const recommended = [
+  const recommendedScenarios = [
     {
-      title: `5-minute chat with ${tutor.name}`,
-      description: `Practice "${memory.profile.learningGoal}" in ${memory.profile.englishLevel} English.`,
-      actionLabel: isCallActive ? 'Return to Call' : 'Start Live Call',
-      onClick: onStartLiveCall,
+      title: 'Open Everyday Conversation',
+      detail: `Talk freely with ${tutor.name} about your day or interests in ${memory.profile.englishLevel} English.`,
       ready: true,
     },
     {
-      title: 'Roleplay Studio',
-      description: 'Structured interview, college, and everyday scenario practice.',
-      actionLabel: 'Open Preview',
-      onClick: () => onNavigate('roleplay'),
+      title: 'Interview & Introduction Practice',
+      detail: 'Structured scenario workspace for introducing yourself and answering follow-ups.',
       ready: false,
+      route: 'roleplay' as AppRoute,
     },
     {
-      title: 'Native Language Bridge',
-      description: `Turn ${memory.profile.nativeLanguage} thoughts into natural English expressions.`,
-      actionLabel: 'Open Preview',
-      onClick: () => onNavigate('bridge'),
+      title: `${memory.profile.nativeLanguage} Thought-to-English`,
+      detail: 'Translate everyday native-language thoughts into natural spoken phrasing.',
       ready: false,
+      route: 'bridge' as AppRoute,
     },
   ];
 
-  const modules: Array<{ route: AppRoute; title: string; subtitle: string; icon: typeof TheaterIcon }> = [
-    { route: 'roleplay', title: 'Roleplay Studio', subtitle: 'Dynamic real-world scenarios', icon: TheaterIcon },
-    { route: 'bridge', title: 'Native Language Bridge', subtitle: `${memory.profile.nativeLanguage} to English`, icon: LanguagesIcon },
-    { route: 'grammar', title: 'Grammar Studio', subtitle: 'Structured sentence feedback', icon: SpellCheckIcon },
-    { route: 'vocabulary', title: 'Vocabulary Vault', subtitle: 'Words from real calls', icon: BookIcon },
-    { route: 'pronunciation', title: 'Pronunciation Lab', subtitle: 'Speaking clarity drills', icon: WaveformIcon },
-    { route: 'mistakes', title: 'Mistake Memory', subtitle: 'Adaptive personal review', icon: BrainIcon },
+  const studios: Array<{ route: AppRoute; title: string; subtitle: string; icon: typeof TheaterIcon }> = [
+    { route: 'roleplay', title: 'Roleplay Studio', subtitle: 'Real-world scenarios', icon: TheaterIcon },
+    { route: 'bridge', title: 'Language Bridge', subtitle: `${memory.profile.nativeLanguage} helper`, icon: LanguagesIcon },
+    { route: 'grammar', title: 'Grammar Studio', subtitle: 'Sentence clarity', icon: SpellCheckIcon },
+    { route: 'vocabulary', title: 'Vocabulary Vault', subtitle: 'Saved expressions', icon: BookIcon },
+    { route: 'pronunciation', title: 'Pronunciation Lab', subtitle: 'Speaking clarity', icon: WaveformIcon },
+    { route: 'mistakes', title: 'Mistake Memory', subtitle: 'Personal review', icon: BrainIcon },
   ];
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       <SectionHeader
-        title={memory.profile.learnerName ? `Welcome back, ${memory.profile.learnerName}` : 'Welcome to ENE'}
-        subtitle="Think freely. Speak confidently. Your personalized voice companion is ready."
+        title={greetingTitle}
+        subtitle={`${memory.profile.englishLevel} English · Goal: ${memory.profile.learningGoal}`}
         action={
           <Button size="lg" onClick={onStartLiveCall}>
             <PhoneIcon className="h-4 w-4" />
-            {isCallActive ? 'Return to Live Call' : 'Start Live Conversation'}
+            {isCallActive ? 'Return to Conversation' : 'Start Conversation'}
           </Button>
         }
       />
 
-      {/* Hero row: Active Tutor + Goals */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <Card className="flex flex-col justify-between bg-gradient-to-br from-[#0e172c] to-[#0c1222] p-6 lg:col-span-2">
+      {/* Primary Conversation & Selected Tutor */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <Card className="flex flex-col justify-between p-6 lg:col-span-8">
           <div className="flex flex-wrap items-center gap-5">
             <TutorPortrait tutor={tutor} size="lg" />
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="cyan">Selected Tutor</Badge>
+                <Badge tone="cyan">Selected AI Tutor</Badge>
                 <Badge tone="slate">Voice: {tutor.voiceName}</Badge>
               </div>
-              <h2 className="text-xl font-semibold text-white">
+              <h2 className="font-editorial text-xl font-semibold text-[#172335]">
                 {tutor.name} — {tutor.title}
               </h2>
-              <p className="text-sm text-slate-300">{tutor.description}</p>
+              <p className="text-sm leading-relaxed text-[#657080]">{tutor.description}</p>
             </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-4">
-            <div className="flex flex-wrap gap-2 text-xs text-slate-400">
-              <span className="rounded-lg bg-slate-900 px-2.5 py-1">
-                Native: <strong className="text-slate-200">{memory.profile.nativeLanguage}</strong>
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#E0DCD5] pt-4">
+            <div className="flex flex-wrap gap-2 text-xs text-[#657080]">
+              <span className="rounded-lg bg-[#F5F2EC] px-2.5 py-1">
+                Native: <strong className="text-[#172335]">{memory.profile.nativeLanguage}</strong>
               </span>
-              <span className="rounded-lg bg-slate-900 px-2.5 py-1">
-                Level: <strong className="text-slate-200">{memory.profile.englishLevel}</strong>
+              <span className="rounded-lg bg-[#F5F2EC] px-2.5 py-1">
+                Feedback: <strong className="text-[#172335]">{correction.label}</strong>
               </span>
-              <span className="rounded-lg bg-slate-900 px-2.5 py-1">
-                Correction: <strong className="text-slate-200">{correction.label}</strong>
-              </span>
+              {memory.profile.interests && (
+                <span className="rounded-lg bg-[#F5F2EC] px-2.5 py-1">
+                  Interests: <strong className="text-[#172335]">{memory.profile.interests}</strong>
+                </span>
+              )}
             </div>
+
             <div className="flex items-center gap-2">
               <Button variant="secondary" size="sm" onClick={() => onNavigate('settings')}>
                 Change Tutor
@@ -123,56 +133,65 @@ export function DashboardPage({
           </div>
         </Card>
 
-        <Card className="flex flex-col justify-between p-6">
+        {/* Genuine Observations */}
+        <Card className="flex flex-col justify-between p-6 lg:col-span-4">
           <div>
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Your Learning Focus
+            <span className="text-xs font-medium uppercase tracking-wider text-[#657080]">
+              Learning Context
             </span>
-            <h3 className="mt-2 text-base font-semibold text-white">{memory.profile.learningGoal}</h3>
-            {memory.profile.interests ? (
-              <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                Interests: <span className="text-slate-200">{memory.profile.interests}</span>
-              </p>
+            <h3 className="mt-1.5 text-sm font-semibold text-[#172335]">
+              Genuine Session Observations
+            </h3>
+            {memory.observations.length > 0 ? (
+              <ul className="mt-3 space-y-2 text-xs leading-relaxed text-[#657080]">
+                {memory.observations.slice(-3).reverse().map((obs, idx) => (
+                  <li
+                    key={idx}
+                    className="rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] px-3 py-2 text-[#172335]"
+                  >
+                    {obs}
+                  </li>
+                ))}
+              </ul>
             ) : (
-              <p className="mt-2 text-xs text-slate-500">
-                Add conversation interests in Settings to personalize topics further.
+              <p className="mt-2 text-xs leading-relaxed text-[#657080]">
+                No observations recorded yet. Notes appear here only after real spoken conversations
+                with your tutor.
               </p>
             )}
           </div>
 
-          <div className="mt-5 rounded-xl border border-slate-800/80 bg-slate-950/60 p-3.5 text-xs">
-            <p className="font-medium text-slate-300">Saved Session Context</p>
-            <p className="mt-1 text-slate-400">
-              {memory.observations.length > 0
-                ? memory.observations[memory.observations.length - 1]
-                : 'No conversation notes yet. Notes are recorded only after real calls.'}
-            </p>
+          <div className="mt-4 pt-2">
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('settings')}>
+              Update Goals & Profile
+            </Button>
           </div>
         </Card>
       </div>
 
-      {/* Continue Learning & Recent History */}
+      {/* Scenarios & Recent Conversations */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-white">Continue Learning</h2>
-            <Badge tone="emerald">Live Engine Ready</Badge>
-          </div>
+          <h2 className="mb-4 text-base font-semibold text-[#172335]">Recommended Practice</h2>
           <div className="space-y-3">
-            {recommended.map((item) => (
+            {recommendedScenarios.map((item) => (
               <div
                 key={item.title}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-slate-950/50 p-4"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-4"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <p className="text-sm font-medium text-white">{item.title}</p>
+                    <p className="text-sm font-semibold text-[#172335]">{item.title}</p>
                     {!item.ready && <PhaseEBadge />}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-400">{item.description}</p>
+                  <p className="mt-0.5 text-xs text-[#657080]">{item.detail}</p>
                 </div>
-                <Button variant={item.ready ? 'primary' : 'secondary'} size="sm" onClick={item.onClick}>
-                  {item.actionLabel}
+                <Button
+                  variant={item.ready ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={item.ready ? onStartLiveCall : () => item.route && onNavigate(item.route)}
+                >
+                  {item.ready ? 'Start Call' : 'Preview'}
                 </Button>
               </div>
             ))}
@@ -181,7 +200,7 @@ export function DashboardPage({
 
         <Card className="p-6">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-white">Recent Conversation History</h2>
+            <h2 className="text-base font-semibold text-[#172335]">Recent Conversations</h2>
             {memory.sessions.length > 0 && (
               <Button variant="ghost" size="sm" onClick={() => onNavigate('history')}>
                 View all
@@ -193,30 +212,30 @@ export function DashboardPage({
             <EmptyState
               icon={<HistoryIcon className="h-5 w-5" />}
               title="No recorded conversations yet"
-              description="Start your first live call with an AI tutor. Completed calls and transcripts appear here automatically."
+              description="Completed voice, video, or text conversations appear here with their real duration and transcript."
               action={
                 <Button size="sm" onClick={onStartLiveCall}>
-                  Start First Call
+                  Start First Conversation
                 </Button>
               }
             />
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {recentSessions.map((sess) => (
                 <div
                   key={sess.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-slate-950/50 p-3.5"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-3.5"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-white">
+                    <p className="text-sm font-medium text-[#172335]">
                       {sess.tutorName} · {formatDuration(sess.durationSeconds)}
                     </p>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-[#657080]">
                       {new Date(sess.startedAt).toLocaleString()} · {sess.transcripts.length} turns
                     </p>
                   </div>
                   <Button variant="secondary" size="sm" onClick={() => onNavigate('history')}>
-                    Open
+                    Read
                   </Button>
                 </div>
               ))}
@@ -225,34 +244,34 @@ export function DashboardPage({
         </Card>
       </div>
 
-      {/* Quick access to modules */}
+      {/* Quick access to Educational Modules */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-white">Learning Studios</h2>
-          <span className="text-xs text-slate-400">
-            UI layouts ready · Interactive module engines arriving in Phase E
+          <h2 className="text-base font-semibold text-[#172335]">Practice Studios</h2>
+          <span className="text-xs text-[#657080]">
+            Structured workspaces ready · Advanced module AI engines planned for Phase E
           </span>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {modules.map((mod) => {
+          {studios.map((mod) => {
             const Icon = mod.icon;
             return (
               <button
                 key={mod.route}
                 type="button"
                 onClick={() => onNavigate(mod.route)}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800/80 bg-[#0c1222]/80 p-4 text-left transition hover:border-slate-700 hover:bg-slate-900"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[#E0DCD5] bg-[#FFFFFF] p-4 text-left transition hover:border-[#007D80]/50 hover:bg-[#F5F2EC]/50"
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-cyan-300">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E6F3F3] text-[#007D80]">
                     <Icon className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-white">{mod.title}</p>
-                    <p className="text-xs text-slate-400">{mod.subtitle}</p>
+                    <p className="text-sm font-semibold text-[#172335]">{mod.title}</p>
+                    <p className="text-xs text-[#657080]">{mod.subtitle}</p>
                   </div>
                 </div>
-                <Badge tone="violet">Phase E</Badge>
+                <PhaseEBadge />
               </button>
             );
           })}

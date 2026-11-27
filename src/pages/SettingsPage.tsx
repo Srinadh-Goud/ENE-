@@ -64,7 +64,7 @@ export function SettingsPage({
     <div className="space-y-6">
       <SectionHeader
         title="Settings & Preferences"
-        subtitle="Changes save automatically to local storage and apply when you start your next call."
+        subtitle="Preferences save locally and apply on your next conversation without disrupting an active call."
         action={
           <Button variant="secondary" size="sm" onClick={onRerunOnboarding}>
             Re-run Onboarding
@@ -73,15 +73,13 @@ export function SettingsPage({
       />
 
       {isCallActive && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-xs text-amber-200">
-          A live call is currently active. Preference edits will apply on your next call so your
-          ongoing conversation stays uninterrupted.
+        <div className="rounded-xl border border-[#F2D59F] bg-[#FEF8EC] px-4 py-3 text-xs text-[#94580A]">
+          A live call is currently active. Preference changes will take effect on your next call.
         </div>
       )}
 
-      {/* Profile & Learning */}
       <Card className="space-y-5 p-6">
-        <h2 className="text-base font-semibold text-white">Learner Profile</h2>
+        <h2 className="text-base font-semibold text-[#172335]">Learner Profile</h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <FieldLabel label="Preferred Name">
             <TextInput
@@ -170,8 +168,8 @@ export function SettingsPage({
                 onClick={() => onUpdateProfile({ learningGoal: preset })}
                 className={`rounded-full border px-3 py-1 text-xs transition ${
                   memory.profile.learningGoal === preset
-                    ? 'border-cyan-500 bg-cyan-950/50 text-cyan-200'
-                    : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
+                    ? 'border-[#007D80] bg-[#E6F3F3] text-[#005D60]'
+                    : 'border-[#E0DCD5] bg-[#FFFFFF] text-[#657080] hover:bg-[#F5F2EC]'
                 }`}
               >
                 {preset}
@@ -181,38 +179,35 @@ export function SettingsPage({
         </div>
       </Card>
 
-      {/* Preferred Tutor */}
       <div className="space-y-3">
-        <h2 className="text-base font-semibold text-white">Preferred AI Tutor</h2>
+        <h2 className="text-base font-semibold text-[#172335]">Preferred AI Tutor</h2>
         <TutorGrid
           selectedTutorId={memory.profile.tutorId}
           onSelectTutor={(tutorId: TutorId) => onUpdateProfile({ tutorId })}
         />
       </div>
 
-      {/* Appearance & Privacy */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="space-y-3 p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-white">Appearance</h2>
-            <Badge tone="cyan">Deep Navy & Charcoal</Badge>
+            <h2 className="text-base font-semibold text-[#172335]">Visual Theme</h2>
+            <Badge tone="cyan">Warm Ivory & Teal</Badge>
           </div>
-          <p className="text-sm leading-relaxed text-slate-400">
-            ENE 2.0 uses a distraction-free dark navy/charcoal interface optimized for long
-            speaking sessions. Additional theme customization is intentionally omitted until core
-            learning studios are completed.
+          <p className="text-sm leading-relaxed text-[#657080]">
+            ENE uses a calm warm-ivory canvas (#F9F7F3) with high-contrast navy typography and teal
+            accents designed for comfortable daily speaking practice.
           </p>
         </Card>
 
         <Card className="space-y-4 p-6">
           <div className="flex items-center gap-2.5">
-            <ShieldIcon className="h-5 w-5 text-cyan-300" />
-            <h2 className="text-base font-semibold text-white">Privacy & Local Data</h2>
+            <ShieldIcon className="h-5 w-5 text-[#007D80]" />
+            <h2 className="text-base font-semibold text-[#172335]">Privacy & Local Data</h2>
           </div>
-          <p className="text-xs leading-relaxed text-slate-400">
-            Provider API credentials live exclusively in your backend environment and are never
-            exposed to the browser. Your profile, {memory.observations.length} session notes, and{' '}
-            {memory.sessions.length} saved call transcripts are stored locally.
+          <p className="text-xs leading-relaxed text-[#657080]">
+            API credentials remain exclusively on your backend server. Camera video is never stored
+            or recorded. Stored locally: {memory.observations.length} session notes and{' '}
+            {memory.sessions.length} recorded conversations.
           </p>
 
           <div className="flex flex-wrap gap-2">

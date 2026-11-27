@@ -439,6 +439,51 @@ export class LiveSessionBridge {
       return;
     }
 
+    if (msg.type === 'text') {
+      if (!this.setupComplete || !this.session) return;
+      if (typeof msg.text !== 'string') return;
+      const cleanText = msg.text.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 1000);
+      if (!cleanText) return;
+      this.emitProviderEvent('clientText');
+      this.sendJson({
+        type: 'transcript',
+        role: 'user',
+        delta: cleanText,
+        finished: true,
+        turnId: this.turnId,
+      });
+      try {
+        this.session.sendRealtimeInput({ text: cleanText });
+      } catch (err) {
+        this.fail(err);
+      }
+      return;
+    }
+
+    if (msg.type === 'video') {
+      if (!this.setupComplete || !this.session) return;
+      if (msg.visualAwarenessEnabled !== true) return;
+      if (typeof msg.data !== 'string' || msg.data.length === 0 || msg.data.length > 180000) return;
+      const now = Date.now();
+      if (this.lastVideoFrameAt && now - this.lastVideoFrameAt < 450) {
+        return;
+      }
+      this.lastVideoFrameAt = now;
+      this.emitProviderEvent('videoFrame');
+      try {
+        this.session.sendRealtimeInput({
+          video: {
+            data: msg.data,
+            mimeType: 'image/jpeg',
+          },
+        });
+      } catch (err) {
+        // Non-fatal: keep voice conversation running if a video frame fails
+        this.emitProviderEvent('videoFrameSkipped');
+      }
+      return;
+    }
+
     if (msg.type === 'stop') {
       this.close('client_stop');
     }

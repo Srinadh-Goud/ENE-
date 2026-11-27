@@ -36,7 +36,7 @@ export function HistoryPage({
     <div className="space-y-6">
       <SectionHeader
         title="Conversation History"
-        subtitle="Genuine voice sessions recorded locally when your calls end. Stored only on your device."
+        subtitle="Genuine voice and text sessions recorded locally when your calls finish."
         action={
           sessions.length > 0 ? (
             <Button variant="secondary" size="sm" onClick={() => setConfirmClearAll(true)}>
@@ -52,11 +52,11 @@ export function HistoryPage({
           <EmptyState
             icon={<HistoryIcon className="h-5 w-5" />}
             title="No saved conversations yet"
-            description="Complete a call in the Live Companion room to see its date, tutor, duration, and full transcript here."
+            description="Complete a conversation in the Live Companion room to inspect its date, tutor, duration, and transcript here."
             action={
               <Button onClick={onStartLiveCall}>
                 <PhoneIcon className="h-4 w-4" />
-                Start Live Conversation
+                Start Conversation
               </Button>
             }
           />
@@ -73,14 +73,14 @@ export function HistoryPage({
                     onClick={() => setExpandedId(isOpen ? null : session.id)}
                     className="flex flex-1 flex-wrap items-center gap-3 text-left"
                   >
-                    <span className="text-slate-400">{isOpen ? '▾' : '▸'}</span>
+                    <span className="text-[#657080]">{isOpen ? '▾' : '▸'}</span>
                     <div>
-                      <p className="text-sm font-semibold text-white">
+                      <p className="text-sm font-semibold text-[#172335]">
                         Session with {session.tutorName}
                       </p>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-[#657080]">
                         {new Date(session.startedAt).toLocaleString()} · Duration{' '}
-                        <span className="font-mono text-slate-300">
+                        <span className="font-mono text-[#172335]">
                           {formatDuration(session.durationSeconds)}
                         </span>{' '}
                         · {session.transcripts.length} turns
@@ -98,27 +98,27 @@ export function HistoryPage({
                       aria-label={`Delete session from ${session.startedAt}`}
                       onClick={() => onDeleteSession(session.id)}
                     >
-                      <TrashIcon className="h-4 w-4 text-slate-400 hover:text-rose-400" />
+                      <TrashIcon className="h-4 w-4 text-[#657080] hover:text-[#C83746]" />
                     </Button>
                   </div>
                 </div>
 
                 {isOpen && (
-                  <div className="border-t border-slate-800/80 bg-slate-950/40 px-5 py-4">
+                  <div className="border-t border-[#E0DCD5] bg-[#F9F7F3] px-5 py-4">
                     {session.transcripts.length === 0 ? (
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[#657080]">
                         No speech transcription lines were captured in this session.
                       </p>
                     ) : (
                       <div className="space-y-2.5">
                         {session.transcripts.map((entry) => (
                           <div key={entry.id} className="text-sm">
-                            <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-[#657080]">
                               {entry.role === 'user' ? 'You' : session.tutorName}:
                             </span>
-                            <span className="text-slate-200">{entry.text}</span>
+                            <span className="text-[#172335]">{entry.text}</span>
                             {entry.interrupted && (
-                              <span className="ml-2 text-xs text-amber-400">(interrupted)</span>
+                              <span className="ml-2 text-xs text-[#94580A]">(interrupted)</span>
                             )}
                           </div>
                         ))}

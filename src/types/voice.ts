@@ -50,6 +50,7 @@ export interface RuntimeDiagnostics {
   tutorId?: string | null;
   tutorName?: string | null;
   voiceName?: string | null;
+  videoFramesSent?: number;
 }
 
 export interface ControllerSnapshot {

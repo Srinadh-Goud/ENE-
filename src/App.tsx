@@ -31,10 +31,12 @@ import {
 } from './storage/learnerMemory.ts';
 import type { AppRoute } from './types/navigation.ts';
 import type { ControllerSnapshot } from './types/voice.ts';
+import { CameraController, type CameraSnapshot } from './video/cameraController.ts';
 import { ConversationController } from './voice/conversationController.ts';
 
 export default function App() {
   const controllerRef = useRef<ConversationController | null>(null);
+  const cameraRef = useRef<CameraController | null>(null);
   const activeCallProfileRef = useRef<LearnerProfile | null>(null);
   const recordedCallStartRef = useRef<number | null>(null);
 
@@ -45,18 +47,34 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<ControllerSnapshot>(() =>
     new ConversationController().getSnapshot()
   );
+  const [cameraSnap, setCameraSnap] = useState<CameraSnapshot>(() =>
+    new CameraController(null).getSnapshot()
+  );
 
   useEffect(() => {
     const controller = new ConversationController();
+    const camera = new CameraController();
     controllerRef.current = controller;
-    const unsubscribe = controller.subscribe(setSnapshot);
+    cameraRef.current = camera;
+
+    camera.setFrameHandler((base64Jpeg) => {
+      controller.sendVideoFrame(base64Jpeg);
+    });
+
+    const unsubVoice = controller.subscribe(setSnapshot);
+    const unsubCam = camera.subscribe(setCameraSnap);
     void controller.refreshHealth();
 
     return () => {
-      unsubscribe();
+      unsubVoice();
+      unsubCam();
+      camera.dispose();
       controller.dispose();
       if (controllerRef.current === controller) {
         controllerRef.current = null;
+      }
+      if (cameraRef.current === camera) {
+        cameraRef.current = null;
       }
     };
   }, []);
@@ -70,7 +88,13 @@ export default function App() {
     snapshot.state === 'SPEAKING' ||
     snapshot.state === 'INTERRUPTED';
 
-  // Persist genuine session record automatically if a call ends with ERROR after starting.
+  // Ensure visual awareness frame sharing stops whenever a call ends or errors.
+  useEffect(() => {
+    if (!isCallActive && cameraSnap.visualAwareness) {
+      cameraRef.current?.setVisualAwareness(false);
+    }
+  }, [isCallActive, cameraSnap.visualAwareness]);
+
   useEffect(() => {
     if (
       snapshot.state === 'ERROR' &&
@@ -119,6 +143,7 @@ export default function App() {
     const startedAtMs = current.callStartedAt ?? Date.now();
     const endedAtMs = Date.now();
 
+    cameraRef.current?.disableCamera();
     controllerRef.current?.endCall();
     activeCallProfileRef.current = null;
 
@@ -141,10 +166,6 @@ export default function App() {
     }
   };
 
-  const handleNavigate = (nextRoute: AppRoute) => {
-    setRoute(nextRoute);
-  };
-
   const activeTutor = getTutorProfile(
     (isCallActive && activeCallProfileRef.current ? activeCallProfileRef.current : memory.profile).tutorId
   );
@@ -154,9 +175,7 @@ export default function App() {
       <LandingPage
         onboardingCompleted={memory.onboardingCompleted}
         onStartLearning={() => setRoute(memory.onboardingCompleted ? 'home' : 'onboarding')}
-        onStartConversation={() => {
-          setRoute('live');
-        }}
+        onStartConversation={() => setRoute('live')}
         onOpenDashboard={() => setRoute('home')}
       />
     );
@@ -181,7 +200,7 @@ export default function App() {
   return (
     <AppShell
       route={route}
-      onNavigate={handleNavigate}
+      onNavigate={setRoute}
       isCallActive={isCallActive}
       callState={snapshot.state}
       activeTutorName={activeTutor.name}
@@ -191,7 +210,7 @@ export default function App() {
         <DashboardPage
           memory={memory}
           isCallActive={isCallActive}
-          onNavigate={handleNavigate}
+          onNavigate={setRoute}
           onStartLiveCall={handleStartCall}
         />
       )}
@@ -199,12 +218,20 @@ export default function App() {
       {route === 'live' && (
         <LiveRoomPage
           snapshot={snapshot}
+          camera={cameraSnap}
           isCallActive={isCallActive}
           activeCallProfile={activeCallProfileRef.current}
           storedProfile={memory.profile}
           onStartCall={handleStartCall}
           onEndCall={handleEndCall}
           onToggleMute={() => controllerRef.current?.toggleMute()}
+          onSendText={(text) => controllerRef.current?.sendTextMessage(text) ?? false}
+          onEnableCamera={() => cameraRef.current?.enableCamera() ?? Promise.resolve(false)}
+          onDisableCamera={() => cameraRef.current?.disableCamera()}
+          onSwitchCamera={(id) => cameraRef.current?.switchCamera(id) ?? Promise.resolve(false)}
+          onToggleVisualAwareness={(enabled) => cameraRef.current?.setVisualAwareness(enabled)}
+          onAttachVideoElement={(el) => cameraRef.current?.attachVideoElement(el)}
+          onSetSpeakerDevice={(id) => controllerRef.current?.setSpeakerSinkId(id) ?? Promise.resolve(false)}
           onUpdateProfile={(patch) => setMemory((prev) => updateLearnerProfile(prev, patch))}
           onCopyDiagnostics={() => controllerRef.current?.buildDiagnosticReport() ?? '{}'}
         />

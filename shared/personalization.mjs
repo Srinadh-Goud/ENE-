@@ -220,6 +220,7 @@ export function buildTutorSystemInstruction(rawProfile, rawObservations = []) {
     '- Respect topic changes, thinking pauses, and requests to stop, slow down, repeat, or explain.',
     `- Correction preference (${correction.label}): ${correction.guidance}`,
     '- Never treat unclear, incomplete, or uncertain speech transcription as a confirmed grammar mistake; ask briefly for clarification instead.',
+    '- If the learner explicitly shares camera frames (visual awareness), respond naturally to visible objects or visual questions when relevant; never invent facial emotion reading or personality analysis.',
   ].filter((line) => line !== null);
 
   if (profile.nativeLanguage !== 'English') {

@@ -6,53 +6,53 @@ const STATE_CONFIG: Record<
 > = {
   IDLE: {
     label: 'Ready to start',
-    style: 'border-slate-700/80 bg-slate-900 text-slate-300',
-    dot: 'bg-slate-500',
+    style: 'border-[#E0DCD5] bg-[#F5F2EC] text-[#4E5968]',
+    dot: 'bg-[#8A94A3]',
   },
   CONNECTING: {
     label: 'Connecting...',
-    style: 'border-amber-500/40 bg-amber-950/60 text-amber-200',
-    dot: 'bg-amber-400 animate-pulse',
+    style: 'border-[#F2D59F] bg-[#FEF8EC] text-[#94580A]',
+    dot: 'bg-[#D99B26] animate-pulse',
   },
   READY: {
     label: 'Session Ready',
-    style: 'border-sky-500/40 bg-sky-950/60 text-sky-200',
-    dot: 'bg-sky-400',
+    style: 'border-[#B8DFE0] bg-[#E6F3F3] text-[#005D60]',
+    dot: 'bg-[#007D80]',
   },
   GREETING: {
     label: 'Tutor Greeting',
-    style: 'border-indigo-500/40 bg-indigo-950/60 text-indigo-200',
-    dot: 'bg-indigo-400 animate-pulse',
+    style: 'border-[#B8DFE0] bg-[#E6F3F3] text-[#005D60]',
+    dot: 'bg-[#007D80] animate-pulse',
   },
   LISTENING: {
     label: 'Listening',
-    style: 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200',
-    dot: 'bg-emerald-400 animate-pulse',
+    style: 'border-[#BBE5CE] bg-[#ECF8F1] text-[#15693F]',
+    dot: 'bg-[#15803D] animate-pulse',
   },
   THINKING: {
     label: 'Thinking',
-    style: 'border-violet-500/40 bg-violet-950/60 text-violet-200',
-    dot: 'bg-violet-400 animate-pulse',
+    style: 'border-[#DDD6EE] bg-[#F4F1FA] text-[#55417A]',
+    dot: 'bg-[#6D4EA3] animate-pulse',
   },
   SPEAKING: {
     label: 'Tutor Speaking',
-    style: 'border-cyan-500/40 bg-cyan-950/60 text-cyan-200',
-    dot: 'bg-cyan-400 animate-pulse',
+    style: 'border-[#B8DFE0] bg-[#E6F3F3] text-[#005D60]',
+    dot: 'bg-[#007D80] animate-pulse',
   },
   INTERRUPTED: {
     label: 'Interrupted',
-    style: 'border-orange-500/40 bg-orange-950/60 text-orange-200',
-    dot: 'bg-orange-400',
+    style: 'border-[#F2D59F] bg-[#FEF8EC] text-[#94580A]',
+    dot: 'bg-[#D99B26]',
   },
   ERROR: {
     label: 'Error',
-    style: 'border-rose-500/40 bg-rose-950/60 text-rose-200',
-    dot: 'bg-rose-500',
+    style: 'border-[#F3C2C7] bg-[#FDF1F2] text-[#A42534]',
+    dot: 'bg-[#C83746]',
   },
   ENDED: {
     label: 'Call Ended',
-    style: 'border-slate-700/80 bg-slate-900 text-slate-300',
-    dot: 'bg-slate-500',
+    style: 'border-[#E0DCD5] bg-[#F5F2EC] text-[#4E5968]',
+    dot: 'bg-[#8A94A3]',
   },
 };
 
