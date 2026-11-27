@@ -75,6 +75,7 @@ export class LiveSessionBridge {
     sdkVersion = '1.52.0',
     connectLive = null,
     resolveModel = resolveVerifiedLiveModel,
+    authorizeSession = null,
   }) {
     this.ws = ws;
     this.apiKey = apiKey;
@@ -83,12 +84,14 @@ export class LiveSessionBridge {
     this.sdkVersion = sdkVersion;
     this.connectLive = connectLive;
     this.resolveModel = resolveModel;
+    this.authorizeSession = authorizeSession;
 
     this.sessionId = crypto.randomUUID();
     this.session = null;
     this.model = null;
     this.profile = sanitizeLearnerProfile(null);
     this.observations = [];
+    this.authContext = null;
     this.closed = false;
     this.started = false;
     this.setupComplete = false;
@@ -102,6 +105,7 @@ export class LiveSessionBridge {
     this.greetingRequestedAt = null;
     this.setupTimer = null;
     this.greetingTimer = null;
+    this.maxDurationTimer = null;
   }
 
   sendJson(payload) {
@@ -128,6 +132,10 @@ export class LiveSessionBridge {
       clearTimeout(this.greetingTimer);
       this.greetingTimer = null;
     }
+    if (this.maxDurationTimer) {
+      clearTimeout(this.maxDurationTimer);
+      this.maxDurationTimer = null;
+    }
   }
 
   fail(err, explicitCode = null) {
@@ -151,6 +159,36 @@ export class LiveSessionBridge {
     if (!this.apiKey) {
       this.fail(new Error('GEMINI_API_KEY is missing.'), 'MISSING_API_KEY');
       return;
+    }
+
+    if (this.authorizeSession) {
+      try {
+        const authResult = await this.authorizeSession(this.authContext || {});
+        if (this.closed) return;
+        if (authResult && authResult.maxDurationMs > 0) {
+          this.maxDurationTimer = setTimeout(() => {
+            if (!this.closed) {
+              this.fail(
+                new Error(
+                  'Guest session time limit reached. Sign in or create a free account to continue longer sessions.'
+                ),
+                'GUEST_LIMIT_REACHED'
+              );
+            }
+          }, authResult.maxDurationMs);
+        }
+      } catch (err) {
+        if (this.closed) return;
+        const code = err && typeof err === 'object' && 'code' in err ? err.code : 'AUTH_REQUIRED';
+        this.sendJson({
+          type: 'error',
+          code,
+          message: err instanceof Error ? err.message : 'Authorization failed.',
+          retryable: false,
+        });
+        this.close('unauthorized');
+        return;
+      }
     }
 
     try {
@@ -414,6 +452,13 @@ export class LiveSessionBridge {
         const personalization = msg.personalization && typeof msg.personalization === 'object' ? msg.personalization : {};
         this.profile = sanitizeLearnerProfile(personalization.profile);
         this.observations = sanitizeObservations(personalization.observations);
+        this.authContext = {
+          authToken: typeof msg.authToken === 'string' ? msg.authToken : null,
+          mode:
+            msg.mode === 'authenticated' || (typeof msg.authToken === 'string' && msg.authToken.length > 0)
+              ? 'authenticated'
+              : 'guest',
+        };
       }
       void this.start();
       return;

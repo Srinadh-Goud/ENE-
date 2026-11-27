@@ -3,11 +3,18 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { SlidingWindowRateLimiter } from './auth/guestRateLimiter.mjs';
+import {
+  AuthError,
+  createSupabaseAuthHelper,
+  extractBearerToken,
+} from './auth/supabaseServer.mjs';
 import { PROJECT_ROOT, loadEnvironment, sanitizeErrorMessage } from './provider/liveProbe.mjs';
 import { LiveSessionBridge } from './provider/liveSessionBridge.mjs';
 
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
+const MAX_HTTP_BODY_BYTES = 256 * 1024;
 const MAX_CONCURRENT_SESSIONS = 20;
 
 const MIME_TYPES = {
@@ -18,8 +25,33 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
 };
+
+function sendJson(res, statusCode, body) {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
+
+async function readJsonBody(req, maxBytes = MAX_HTTP_BODY_BYTES) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw new AuthError(413, 'PAYLOAD_TOO_LARGE', 'Request payload exceeds size limit.');
+    }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new AuthError(400, 'INVALID_JSON', 'Request body must be valid JSON.');
+  }
+}
 
 async function readSdkVersion() {
   try {
@@ -54,29 +86,124 @@ async function tryServeStatic(reqPath, res) {
   }
 }
 
-export async function createAppServer({ host = '127.0.0.1', port = null } = {}) {
+export async function createAppServer({ host = '127.0.0.1', port = null, authHelper = null } = {}) {
   const env = loadEnvironment();
   const listenPort = port ?? env.port;
   const sdkVersion = await readSdkVersion();
   const activeBridges = new Set();
+  const auth = authHelper ?? createSupabaseAuthHelper();
+
+  const guestLimiter = new SlidingWindowRateLimiter({
+    maxRequests: auth.env.guestMaxSessionsPerHour,
+    windowMs: 60 * 60 * 1000,
+  });
+  const userLimiter = new SlidingWindowRateLimiter({
+    maxRequests: 30,
+    windowMs: 60 * 60 * 1000,
+  });
 
   let actualPort = listenPort;
 
   const server = http.createServer(async (req, res) => {
+    const method = (req.method || 'GET').toUpperCase();
     const urlPath = (req.url || '/').split('?')[0];
 
-    if (urlPath === '/api/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(
-        JSON.stringify({
+    try {
+      if (urlPath === '/api/health' && method === 'GET') {
+        sendJson(res, 200, {
           ok: true,
           sdkVersion,
           hasApiKey: env.hasApiKey,
           configuredModel: env.configuredModel,
           activeSessions: activeBridges.size,
           port: actualPort,
-        })
-      );
+          authConfigured: auth.env.authConfigured,
+          googleOAuthConfigured: auth.env.googleOAuthConfigured,
+          adminConfigured: auth.env.adminConfigured,
+          guestLimits: {
+            maxSessionsPerHour: auth.env.guestMaxSessionsPerHour,
+            maxSessionSeconds: auth.env.guestMaxSessionSeconds,
+          },
+        });
+        return;
+      }
+
+      if (urlPath === '/api/auth/me' && method === 'GET') {
+        const { user } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        sendJson(res, 200, {
+          id: user.id,
+          email: user.email ?? null,
+          emailConfirmed: Boolean(user.email_confirmed_at),
+          provider: user.app_metadata?.provider ?? 'email',
+        });
+        return;
+      }
+
+      if (urlPath === '/api/profile' && method === 'GET') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const profileData = await auth.getProfile(userClient, user.id);
+        sendJson(res, 200, { profileData });
+        return;
+      }
+
+      if (urlPath === '/api/profile' && method === 'PUT') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const body = await readJsonBody(req);
+        const saved = await auth.upsertProfile(userClient, user.id, body);
+        sendJson(res, 200, { profileData: saved });
+        return;
+      }
+
+      if (urlPath === '/api/sessions' && method === 'GET') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const sessions = await auth.listSessions(userClient, user.id);
+        sendJson(res, 200, { sessions });
+        return;
+      }
+
+      if (urlPath === '/api/sessions' && method === 'POST') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const body = await readJsonBody(req);
+        const result = await auth.saveSession(userClient, user.id, body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (urlPath === '/api/sessions' && method === 'DELETE') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const result = await auth.deleteAllSessions(userClient, user.id);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (urlPath.startsWith('/api/sessions/') && method === 'DELETE') {
+        const sessionId = decodeURIComponent(urlPath.slice('/api/sessions/'.length));
+        if (!sessionId) {
+          throw new AuthError(400, 'INVALID_SESSION_ID', 'Session ID is required.');
+        }
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const result = await auth.deleteSession(userClient, user.id, sessionId);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (urlPath === '/api/account' && method === 'DELETE') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const result = await auth.deleteAccount(userClient, user.id);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (urlPath.startsWith('/api/')) {
+        sendJson(res, 404, { error: 'Unknown API endpoint.' });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof AuthError) {
+        sendJson(res, err.status, { code: err.code, error: err.message });
+        return;
+      }
+      sendJson(res, 500, { code: 'SERVER_ERROR', error: sanitizeErrorMessage(err) });
       return;
     }
 
@@ -84,13 +211,11 @@ export async function createAppServer({ host = '127.0.0.1', port = null } = {}) 
       return;
     }
 
-    // SPA fallback when production build exists
     if (await tryServeStatic('/index.html', res)) {
       return;
     }
 
-    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ error: 'Not found. In development, open the Vite dev server URL.' }));
+    sendJson(res, 404, { error: 'Not found. In development, open the Vite dev server URL.' });
   });
 
   const wss = new WebSocketServer({
@@ -116,13 +241,45 @@ export async function createAppServer({ host = '127.0.0.1', port = null } = {}) 
     });
   });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, request) => {
+    const clientIp =
+      request.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+      request.socket.remoteAddress ||
+      'local';
+
     const bridge = new LiveSessionBridge({
       ws,
       apiKey: env.apiKey,
       apiVersion: env.apiVersion,
       configuredModel: env.configuredModel,
       sdkVersion,
+      authorizeSession: async ({ authToken, mode }) => {
+        if (mode === 'authenticated') {
+          const { user } = await auth.verifyToken(authToken);
+          const rate = userLimiter.checkAndConsume(user.id);
+          if (!rate.allowed) {
+            throw new AuthError(
+              429,
+              'RATE_LIMITED',
+              `Session rate limit reached. Please wait ${rate.retryAfterSeconds}s before starting another call.`
+            );
+          }
+          return { mode: 'authenticated', userId: user.id, maxDurationMs: 0 };
+        }
+
+        const rate = guestLimiter.checkAndConsume(clientIp);
+        if (!rate.allowed) {
+          throw new AuthError(
+            429,
+            'GUEST_RATE_LIMITED',
+            `Guest usage limit reached (${auth.env.guestMaxSessionsPerHour} sessions/hour). Sign in or try again in ${Math.ceil(rate.retryAfterSeconds / 60)} min.`
+          );
+        }
+        return {
+          mode: 'guest',
+          maxDurationMs: auth.env.guestMaxSessionSeconds * 1000,
+        };
+      },
     });
     activeBridges.add(bridge);
 
@@ -171,12 +328,16 @@ export async function createAppServer({ host = '127.0.0.1', port = null } = {}) 
   return { server, wss, port: actualPort, host, closeAll };
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+const isMain =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isMain) {
   createAppServer()
     .then(({ host, port, closeAll }) => {
-      console.log(`[ENE 2.0] Backend server listening on http://${host}:${port} (WS: ws://${host}:${port}/ws/live)`);
+      console.log(
+        `[ENE 2.0] Backend server listening on http://${host}:${port} (WS: ws://${host}:${port}/ws/live)`
+      );
       const shutdown = () => {
         void closeAll().finally(() => process.exit(0));
       };

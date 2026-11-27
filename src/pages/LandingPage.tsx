@@ -13,16 +13,20 @@ import { TutorPortrait } from '../components/voice/TutorPortrait.tsx';
 
 interface LandingPageProps {
   onboardingCompleted: boolean;
+  isAuthenticated: boolean;
   onStartLearning: () => void;
   onStartConversation: () => void;
   onOpenDashboard: () => void;
+  onOpenAuth: () => void;
 }
 
 export function LandingPage({
   onboardingCompleted,
+  isAuthenticated,
   onStartLearning,
   onStartConversation,
   onOpenDashboard,
+  onOpenAuth,
 }: LandingPageProps) {
   return (
     <div className="min-h-screen bg-[#F9F7F3] text-[#172335]">
@@ -30,9 +34,13 @@ export function LandingPage({
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
           <EneLogo size="md" showFullName />
           <div className="flex items-center gap-2.5">
-            {onboardingCompleted && (
+            {isAuthenticated ? (
               <Button variant="ghost" size="sm" onClick={onOpenDashboard}>
                 Home
+              </Button>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={onOpenAuth}>
+                Sign In
               </Button>
             )}
             <Button size="sm" onClick={onStartConversation}>

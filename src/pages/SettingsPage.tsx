@@ -28,23 +28,40 @@ import { exportLearnerDataJson, type LearnerMemoryState } from '../storage/learn
 interface SettingsPageProps {
   memory: LearnerMemoryState;
   isCallActive: boolean;
+  authMode: 'guest' | 'authenticated';
+  userEmail: string | null;
+  emailConfirmed: boolean;
   onUpdateProfile: (patch: Partial<LearnerProfile>) => void;
+  onToggleTranscriptConsent: (consent: boolean) => void;
   onClearObservations: () => void;
   onClearHistory: () => void;
   onResetAll: () => void;
   onRerunOnboarding: () => void;
+  onSignOut: () => void;
+  onOpenAuth: () => void;
+  onDeleteAccount: () => Promise<string | null>;
 }
 
 export function SettingsPage({
   memory,
   isCallActive,
+  authMode,
+  userEmail,
+  emailConfirmed,
   onUpdateProfile,
+  onToggleTranscriptConsent,
   onClearObservations,
   onClearHistory,
   onResetAll,
   onRerunOnboarding,
+  onSignOut,
+  onOpenAuth,
+  onDeleteAccount,
 }: SettingsPageProps) {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [accountStatusMsg, setAccountStatusMsg] = useState<string | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [exported, setExported] = useState(false);
 
   const handleExport = () => {
@@ -200,19 +217,56 @@ export function SettingsPage({
         </Card>
 
         <Card className="space-y-4 p-6">
-          <div className="flex items-center gap-2.5">
-            <ShieldIcon className="h-5 w-5 text-[#007D80]" />
-            <h2 className="text-base font-semibold text-[#172335]">Privacy & Local Data</h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <ShieldIcon className="h-5 w-5 text-[#007D80]" />
+              <h2 className="text-base font-semibold text-[#172335]">Account, Consent & Privacy</h2>
+            </div>
+            <Badge tone={authMode === 'authenticated' ? 'emerald' : 'amber'}>
+              {authMode === 'authenticated' ? 'Signed In' : 'Guest Mode'}
+            </Badge>
           </div>
+
+          {authMode === 'authenticated' ? (
+            <div className="space-y-2 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-3.5 text-xs">
+              <p className="text-[#172335]">
+                Account: <strong>{userEmail ?? 'Authenticated user'}</strong>{' '}
+                <span className="text-[#657080]">
+                  ({emailConfirmed ? 'Email verified' : 'Verification pending'})
+                </span>
+              </p>
+              <label className="flex items-center gap-2 text-[#172335]">
+                <input
+                  type="checkbox"
+                  checked={memory.transcriptConsent}
+                  onChange={(e) => onToggleTranscriptConsent(e.target.checked)}
+                  className="h-4 w-4 accent-[#007D80]"
+                />
+                <span>Save conversation transcripts to my private account (with consent)</span>
+              </label>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F2D59F] bg-[#FEF8EC] p-3.5 text-xs text-[#94580A]">
+              <span>Guest preferences stay in this browser and are not synced permanently.</span>
+              <Button size="sm" onClick={onOpenAuth}>
+                Create Account / Sign In
+              </Button>
+            </div>
+          )}
+
+          {accountStatusMsg && (
+            <p className="text-xs text-[#007D80]">{accountStatusMsg}</p>
+          )}
+
           <p className="text-xs leading-relaxed text-[#657080]">
-            API credentials remain exclusively on your backend server. Camera video is never stored
-            or recorded. Stored locally: {memory.observations.length} session notes and{' '}
+            API credentials remain exclusively on your backend server. Raw microphone audio and
+            camera video are never recorded. Stored: {memory.observations.length} session notes and{' '}
             {memory.sessions.length} recorded conversations.
           </p>
 
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={handleExport}>
-              {exported ? 'Exported JSON' : 'Export Local Data'}
+              {exported ? 'Exported JSON' : 'Export Data'}
             </Button>
             {memory.observations.length > 0 && (
               <Button variant="secondary" size="sm" onClick={onClearObservations}>
@@ -224,9 +278,25 @@ export function SettingsPage({
                 Clear Call History
               </Button>
             )}
-            <Button variant="danger" size="sm" onClick={() => setConfirmReset(true)}>
-              Reset All Data
-            </Button>
+            {authMode === 'authenticated' ? (
+              <>
+                <Button variant="secondary" size="sm" onClick={onSignOut}>
+                  Log Out
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={deletingAccount}
+                  onClick={() => setConfirmDeleteAccount(true)}
+                >
+                  Delete Account & Data
+                </Button>
+              </>
+            ) : (
+              <Button variant="danger" size="sm" onClick={() => setConfirmReset(true)}>
+                Reset Guest Data
+              </Button>
+            )}
           </div>
         </Card>
       </div>
@@ -241,6 +311,22 @@ export function SettingsPage({
           setConfirmReset(false);
         }}
         onCancel={() => setConfirmReset(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteAccount}
+        title="Delete your ENE account and personal data?"
+        description="This permanently deletes your profile, saved sessions, transcripts, and learning records from Supabase PostgreSQL and signs you out."
+        confirmLabel={deletingAccount ? 'Deleting...' : 'Delete Permanently'}
+        onConfirm={() => {
+          setDeletingAccount(true);
+          void onDeleteAccount().then((msg) => {
+            setDeletingAccount(false);
+            setConfirmDeleteAccount(false);
+            if (msg) setAccountStatusMsg(msg);
+          });
+        }}
+        onCancel={() => setConfirmDeleteAccount(false)}
       />
     </div>
   );

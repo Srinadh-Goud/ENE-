@@ -1,0 +1,123 @@
+import type { LearnerProfile } from '../../shared/personalization.mjs';
+import type { LearnerMemoryState, RecordedSession } from '../storage/learnerMemory.ts';
+
+export interface RemoteProfilePayload {
+  profile: LearnerProfile;
+  onboardingCompleted: boolean;
+  transcriptConsent: boolean;
+  observations: string[];
+  updatedAt?: string;
+}
+
+async function authFetch(url: string, accessToken: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${accessToken}`);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(url, { ...init, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed with status ${res.status}`);
+  }
+  return data;
+}
+
+export async function fetchRemoteProfile(accessToken: string): Promise<RemoteProfilePayload | null> {
+  const data = await authFetch('/api/profile', accessToken);
+  return (data.profileData as RemoteProfilePayload | null) ?? null;
+}
+
+export async function saveRemoteProfile(
+  accessToken: string,
+  state: Pick<LearnerMemoryState, 'profile' | 'onboardingCompleted' | 'transcriptConsent' | 'observations'>
+): Promise<RemoteProfilePayload> {
+  const data = await authFetch('/api/profile', accessToken, {
+    method: 'PUT',
+    body: JSON.stringify(state),
+  });
+  return data.profileData as RemoteProfilePayload;
+}
+
+export async function fetchRemoteSessions(accessToken: string): Promise<RecordedSession[]> {
+  const data = await authFetch('/api/sessions', accessToken);
+  return (data.sessions as RecordedSession[]) ?? [];
+}
+
+export async function saveRemoteSession(
+  accessToken: string,
+  session: RecordedSession,
+  options: { saveTranscripts: boolean; observation?: string | null }
+): Promise<void> {
+  await authFetch('/api/sessions', accessToken, {
+    method: 'POST',
+    body: JSON.stringify({
+      ...session,
+      saveTranscripts: options.saveTranscripts,
+      observation: options.observation ?? null,
+    }),
+  });
+}
+
+export async function deleteRemoteSession(accessToken: string, sessionId: string): Promise<void> {
+  await authFetch(`/api/sessions/${encodeURIComponent(sessionId)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
+export async function clearRemoteSessions(accessToken: string): Promise<void> {
+  await authFetch('/api/sessions', accessToken, { method: 'DELETE' });
+}
+
+export async function deleteRemoteAccount(
+  accessToken: string
+): Promise<{ dataDeleted: boolean; authUserDeleted: boolean; message: string }> {
+  return authFetch('/api/account', accessToken, { method: 'DELETE' });
+}
+
+/**
+ * Determine whether a newly authenticated user is a returning user with saved onboarding
+ * or a new user carrying over guest preferences.
+ */
+export function resolveAuthenticatedMemory(
+  guestLocal: LearnerMemoryState,
+  remoteProfile: RemoteProfilePayload | null,
+  remoteSessions: RecordedSession[],
+  preferredNameHint?: string
+): { memory: LearnerMemoryState; shouldSyncCarryover: boolean } {
+  if (remoteProfile && remoteProfile.onboardingCompleted) {
+    return {
+      memory: {
+        version: guestLocal.version,
+        profile: remoteProfile.profile,
+        observations: remoteProfile.observations,
+        onboardingCompleted: true,
+        transcriptConsent: remoteProfile.transcriptConsent,
+        sessions: remoteSessions,
+        updatedAt: remoteProfile.updatedAt ?? new Date().toISOString(),
+      },
+      shouldSyncCarryover: false,
+    };
+  }
+
+  // Carry over guest preferences so signing up does not lose choices made as a guest.
+  const baseProfile = remoteProfile ? remoteProfile.profile : guestLocal.profile;
+  const mergedProfile: LearnerProfile = {
+    ...guestLocal.profile,
+    learnerName:
+      guestLocal.profile.learnerName || baseProfile.learnerName || preferredNameHint || '',
+  };
+
+  return {
+    memory: {
+      version: guestLocal.version,
+      profile: mergedProfile,
+      observations: guestLocal.observations,
+      onboardingCompleted: guestLocal.onboardingCompleted,
+      transcriptConsent: guestLocal.transcriptConsent,
+      sessions: remoteSessions.length > 0 ? remoteSessions : guestLocal.sessions,
+      updatedAt: new Date().toISOString(),
+    },
+    shouldSyncCarryover: true,
+  };
+}

@@ -28,6 +28,7 @@ export interface LearnerMemoryState {
   profile: LearnerProfile;
   observations: string[];
   onboardingCompleted: boolean;
+  transcriptConsent: boolean;
   sessions: RecordedSession[];
   updatedAt: string;
 }
@@ -51,6 +52,7 @@ export function createInitialMemoryState(): LearnerMemoryState {
     profile: { ...DEFAULT_LEARNER_PROFILE },
     observations: [],
     onboardingCompleted: false,
+    transcriptConsent: true,
     sessions: [],
     updatedAt: new Date().toISOString(),
   };
@@ -110,6 +112,7 @@ export function loadLearnerMemory(storage: StorageLike | null = getDefaultStorag
       profile: sanitizeLearnerProfile(parsed.profile),
       observations: sanitizeObservations(parsed.observations),
       onboardingCompleted: Boolean(parsed.onboardingCompleted),
+      transcriptConsent: parsed.transcriptConsent !== false,
       sessions: sanitizeRecordedSessions(parsed.sessions),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     };
@@ -127,6 +130,7 @@ export function saveLearnerMemory(
     profile: sanitizeLearnerProfile(state.profile),
     observations: sanitizeObservations(state.observations),
     onboardingCompleted: Boolean(state.onboardingCompleted),
+    transcriptConsent: state.transcriptConsent !== false,
     sessions: sanitizeRecordedSessions(state.sessions),
     updatedAt: new Date().toISOString(),
   };

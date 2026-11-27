@@ -28,6 +28,10 @@ interface AppShellProps {
   callState: ConversationState;
   activeTutorName: string;
   onEndCall: () => void;
+  authMode: 'guest' | 'authenticated';
+  userEmail: string | null;
+  onSignOut: () => void;
+  onOpenAuth: () => void;
   children: ReactNode;
 }
 
@@ -52,6 +56,10 @@ export function AppShell({
   callState,
   activeTutorName,
   onEndCall,
+  authMode,
+  userEmail,
+  onSignOut,
+  onOpenAuth,
   children,
 }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -121,12 +129,39 @@ export function AppShell({
         </nav>
       </div>
 
-      <div className="border-t border-[#E0DCD5] p-3">
+      <div className="space-y-2 border-t border-[#E0DCD5] p-3">
         {!collapsed ? (
-          <Button size="sm" className="w-full" onClick={() => handleSelect('live')}>
-            <PhoneIcon className="h-3.5 w-3.5" />
-            {isCallActive ? 'Return to Call' : 'Start Conversation'}
-          </Button>
+          <>
+            <Button size="sm" className="w-full" onClick={() => handleSelect('live')}>
+              <PhoneIcon className="h-3.5 w-3.5" />
+              {isCallActive ? 'Return to Call' : 'Start Conversation'}
+            </Button>
+            {authMode === 'authenticated' ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] px-2.5 py-2 text-[11px]">
+                <span className="truncate font-medium text-[#172335]" title={userEmail ?? 'Signed in'}>
+                  {userEmail ?? 'Signed in'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="shrink-0 font-semibold text-[#007D80] hover:underline"
+                >
+                  Log out
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#F2D59F] bg-[#FEF8EC] px-2.5 py-2 text-[11px]">
+                <span className="font-medium text-[#94580A]">Guest Mode</span>
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="shrink-0 font-semibold text-[#007D80] hover:underline"
+                >
+                  Sign In
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <button
             type="button"
@@ -182,6 +217,18 @@ export function AppShell({
             {isCallActive ? 'Active Call' : 'Start Call'}
           </Button>
         </header>
+
+        {authMode === 'guest' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F2D59F] bg-[#FEF8EC] px-5 py-2 text-xs text-[#94580A]">
+            <span>
+              <strong>Guest Mode:</strong> Voice & camera preview work normally, but guest history
+              is stored only in this browser and session limits apply.
+            </span>
+            <Button size="sm" onClick={onOpenAuth}>
+              Create Account to Save Progress
+            </Button>
+          </div>
+        )}
 
         {isCallActive && route !== 'live' && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#BBE5CE] bg-[#ECF8F1] px-5 py-2.5 text-xs">

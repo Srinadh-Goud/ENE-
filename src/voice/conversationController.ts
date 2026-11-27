@@ -261,7 +261,10 @@ export class ConversationController {
     this.emit();
   }
 
-  async startCall(personalization?: PersonalizationPayload): Promise<void> {
+  async startCall(
+    personalization?: PersonalizationPayload,
+    auth?: { mode: 'guest' | 'authenticated'; authToken?: string | null }
+  ): Promise<void> {
     // Prevent duplicate sessions while a call is already starting or active.
     if (
       this.state === 'CONNECTING' ||
@@ -422,7 +425,17 @@ export class ConversationController {
     ws.onopen = () => {
       if (myEpoch !== this.epoch) return;
       this.diagnostics.backendAvailable = 'reachable';
-      ws.send(JSON.stringify(personalization ? { type: 'start', personalization } : { type: 'start' }));
+      const payload: Record<string, unknown> = { type: 'start' };
+      if (personalization) {
+        payload.personalization = personalization;
+      }
+      if (auth) {
+        payload.mode = auth.mode;
+        if (auth.authToken) {
+          payload.authToken = auth.authToken;
+        }
+      }
+      ws.send(JSON.stringify(payload));
       this.emit();
     };
 
