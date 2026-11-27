@@ -8,6 +8,7 @@ import {
   runLiveSmokeTest,
   sanitizeErrorMessage,
 } from '../server/provider/liveProbe.mjs';
+import { loadSupabaseEnv } from '../server/auth/supabaseServer.mjs';
 
 function printStage(status, stage, detail) {
   const tag = status.padEnd(4, ' ');
@@ -57,6 +58,21 @@ async function main() {
       'GEMINI_API_KEY is missing. Copy .env.example to .env and set GEMINI_API_KEY.'
     );
     hasFailure = true;
+  }
+
+  const supabaseEnv = loadSupabaseEnv();
+  if (supabaseEnv.authConfigured) {
+    printStage(
+      'PASS',
+      'Supabase Auth',
+      `Configured (admin delete: ${supabaseEnv.adminConfigured ? 'ready' : 'not set'}, Google OAuth flag: ${supabaseEnv.googleOAuthConfigured}).`
+    );
+  } else {
+    printStage(
+      'WARN',
+      'Supabase Auth',
+      'Not configured (Guest Mode works; set SUPABASE_URL, SUPABASE_ANON_KEY, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY for accounts).'
+    );
   }
 
   // 4. Backend port availability

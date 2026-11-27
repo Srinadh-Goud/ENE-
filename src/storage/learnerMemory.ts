@@ -29,6 +29,8 @@ export interface LearnerMemoryState {
   observations: string[];
   onboardingCompleted: boolean;
   transcriptConsent: boolean;
+  studyConsent: boolean;
+  participantId: string;
   sessions: RecordedSession[];
   updatedAt: string;
 }
@@ -46,6 +48,20 @@ function getDefaultStorage(): StorageLike | null {
   return null;
 }
 
+export function generatePseudonymousParticipantId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `P-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  }
+  return `P-${Math.random().toString(16).slice(2, 10).toUpperCase()}`;
+}
+
+function sanitizeParticipantId(raw: unknown): string {
+  if (typeof raw === 'string' && /^P-[A-Z0-9]{6,16}$/.test(raw.trim())) {
+    return raw.trim();
+  }
+  return generatePseudonymousParticipantId();
+}
+
 export function createInitialMemoryState(): LearnerMemoryState {
   return {
     version: LEARNER_MEMORY_VERSION,
@@ -53,6 +69,8 @@ export function createInitialMemoryState(): LearnerMemoryState {
     observations: [],
     onboardingCompleted: false,
     transcriptConsent: true,
+    studyConsent: false,
+    participantId: generatePseudonymousParticipantId(),
     sessions: [],
     updatedAt: new Date().toISOString(),
   };
@@ -95,7 +113,7 @@ function sanitizeRecordedSessions(raw: unknown): RecordedSession[] {
 }
 
 /**
- * Load versioned learner preferences, genuine session history, and observations from LocalStorage.
+ * Load versioned learner preferences, genuine session history, and consent flags.
  * Never seeds fake progress, sessions, or invented memories.
  */
 export function loadLearnerMemory(storage: StorageLike | null = getDefaultStorage()): LearnerMemoryState {
@@ -113,6 +131,8 @@ export function loadLearnerMemory(storage: StorageLike | null = getDefaultStorag
       observations: sanitizeObservations(parsed.observations),
       onboardingCompleted: Boolean(parsed.onboardingCompleted),
       transcriptConsent: parsed.transcriptConsent !== false,
+      studyConsent: Boolean(parsed.studyConsent),
+      participantId: sanitizeParticipantId(parsed.participantId),
       sessions: sanitizeRecordedSessions(parsed.sessions),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     };
@@ -131,6 +151,8 @@ export function saveLearnerMemory(
     observations: sanitizeObservations(state.observations),
     onboardingCompleted: Boolean(state.onboardingCompleted),
     transcriptConsent: state.transcriptConsent !== false,
+    studyConsent: Boolean(state.studyConsent),
+    participantId: sanitizeParticipantId(state.participantId),
     sessions: sanitizeRecordedSessions(state.sessions),
     updatedAt: new Date().toISOString(),
   };
@@ -171,12 +193,16 @@ export function completeOnboarding(
 
 /**
  * Derive a short, factual observation ONLY from actual learner utterances in an ended call.
- * Returns null if the user did not speak during the call.
+ * Returns null if the user did not speak or withheld transcript consent.
  */
 export function buildGenuineSessionObservation(
   transcripts: TranscriptEntry[],
-  profile: LearnerProfile
+  profile: LearnerProfile,
+  transcriptConsent = true
 ): string | null {
+  if (!transcriptConsent) {
+    return null;
+  }
   const userUtterances = transcripts
     .filter((entry) => entry.role === 'user' && entry.text.trim().length > 0)
     .map((entry) => entry.text.trim());
@@ -196,7 +222,9 @@ export function appendGenuineObservation(
   observation: string | null,
   storage: StorageLike | null = getDefaultStorage()
 ): LearnerMemoryState {
-  if (!observation || !observation.trim()) return current;
+  if (!current.transcriptConsent || !observation || !observation.trim()) {
+    return current;
+  }
   const nextObservations = sanitizeObservations([...current.observations, observation]);
   return saveLearnerMemory(
     {
@@ -208,7 +236,8 @@ export function appendGenuineObservation(
 }
 
 /**
- * Record a real completed or errored voice session when transcripts or active duration exist.
+ * Record a real completed or errored voice session.
+ * Respects transcriptConsent: when false, persists metadata only and omits transcripts.
  */
 export function recordCompletedSession(
   current: LearnerMemoryState,
@@ -226,6 +255,9 @@ export function recordCompletedSession(
     return current;
   }
   const tutor = getTutorProfile(params.profile.tutorId);
+  const storedTranscripts = current.transcriptConsent
+    ? params.transcripts.map((t) => ({ ...t }))
+    : [];
   const session: RecordedSession = {
     id: `sess-${params.startedAtMs}`,
     startedAt: new Date(params.startedAtMs).toISOString(),
@@ -234,7 +266,7 @@ export function recordCompletedSession(
     tutorId: tutor.id,
     tutorName: tutor.name,
     status: params.status,
-    transcripts: params.transcripts.map((t) => ({ ...t })),
+    transcripts: storedTranscripts,
   };
   return saveLearnerMemory(
     {
@@ -298,6 +330,35 @@ export function exportLearnerDataJson(state: LearnerMemoryState): string {
       exportedAt: new Date().toISOString(),
       product: 'ENE 2.0 (Ee Nagaraniki Emaindi)',
       ...state,
+    },
+    null,
+    2
+  );
+}
+
+/**
+ * Export pseudonymous HAI study metrics excluding learner names, email addresses,
+ * raw transcripts, and personal observations.
+ */
+export function exportStudyDataJson(state: LearnerMemoryState): string {
+  return JSON.stringify(
+    {
+      exportedAt: new Date().toISOString(),
+      studySchemaVersion: 1,
+      participantId: state.participantId,
+      studyConsent: Boolean(state.studyConsent),
+      nativeLanguage: state.profile.nativeLanguage,
+      englishLevel: state.profile.englishLevel,
+      correctionMode: state.profile.correctionMode,
+      preferredTutorId: state.profile.tutorId,
+      sessions: state.sessions.map((s) => ({
+        sessionId: s.id,
+        startedAt: s.startedAt,
+        durationSeconds: s.durationSeconds,
+        tutorId: s.tutorId,
+        status: s.status,
+        recordedTurnCount: s.transcripts.length,
+      })),
     },
     null,
     2

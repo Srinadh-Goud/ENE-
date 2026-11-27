@@ -22,6 +22,7 @@ export const GREETING_PROMPT = buildGreetingPrompt();
 const SETUP_TIMEOUT_MS = 15000;
 const GREETING_TIMEOUT_MS = 15000;
 const MODEL_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_RECONNECT_ATTEMPTS = 2;
 
 let cachedModelSelection = null;
 
@@ -92,6 +93,9 @@ export class LiveSessionBridge {
     this.profile = sanitizeLearnerProfile(null);
     this.observations = [];
     this.authContext = null;
+    this.resumptionHandle = null;
+    this.resuming = false;
+    this.reconnectAttempts = 0;
     this.closed = false;
     this.started = false;
     this.setupComplete = false;
@@ -216,6 +220,18 @@ export class LiveSessionBridge {
       voiceName: tutor.voiceName,
     });
 
+    await this.connectProviderSession(null);
+  }
+
+  async connectProviderSession(resumeHandle = null) {
+    if (this.closed) return;
+
+    const tutor = getTutorProfile(this.profile.tutorId);
+    this.setupComplete = false;
+    if (this.setupTimer) {
+      clearTimeout(this.setupTimer);
+    }
+
     this.setupTimer = setTimeout(() => {
       if (!this.setupComplete && !this.closed) {
         this.fail(
@@ -225,24 +241,35 @@ export class LiveSessionBridge {
       }
     }, SETUP_TIMEOUT_MS);
 
+    let sessionRef = null;
+    const isStaleProvider = () => this.closed || (this.session && sessionRef && this.session !== sessionRef);
+
     const callbacks = {
       onopen: () => {
-        if (this.closed) return;
+        if (isStaleProvider()) return;
         this.emitProviderEvent('websocket_open');
       },
       onmessage: (message) => {
-        if (this.closed) return;
+        if (isStaleProvider()) return;
         this.handleProviderMessage(message);
       },
       onerror: (errEvent) => {
-        if (this.closed) return;
+        if (isStaleProvider()) return;
         this.emitProviderEvent('provider_error');
         const msg = errEvent?.message || errEvent?.error?.message || 'Gemini Live WebSocket error';
+        if (this.resumptionHandle && this.reconnectAttempts < MAX_RECONNECT_ATTEMPTS && !this.resuming) {
+          void this.attemptResume('provider_error');
+          return;
+        }
         this.fail(new Error(msg));
       },
       onclose: (closeEvent) => {
-        if (this.closed) return;
+        if (isStaleProvider() || this.resuming) return;
         this.emitProviderEvent('provider_close');
+        if (this.resumptionHandle && this.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+          void this.attemptResume('provider_close');
+          return;
+        }
         const code = closeEvent?.code ?? 'unknown';
         const reason = closeEvent?.reason ? `: ${sanitizeErrorMessage(closeEvent.reason)}` : '';
         this.sendJson({
@@ -267,6 +294,8 @@ export class LiveSessionBridge {
         },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
+        sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
+        contextWindowCompression: { slidingWindow: {} },
         systemInstruction: buildTutorSystemInstruction(this.profile, this.observations),
       };
 
@@ -278,6 +307,8 @@ export class LiveSessionBridge {
             callbacks,
           });
 
+      sessionRef = session;
+
       if (this.closed) {
         try {
           session?.close();
@@ -288,30 +319,75 @@ export class LiveSessionBridge {
       }
 
       this.session = session;
+      this.resuming = false;
     } catch (err) {
+      this.resuming = false;
       this.fail(err);
     }
   }
 
+  async attemptResume(reason) {
+    if (this.closed || this.resuming || !this.resumptionHandle) return;
+    if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      this.fail(new Error('Maximum automatic session resumption attempts reached.'), 'RECONNECT_EXHAUSTED');
+      return;
+    }
+
+    this.resuming = true;
+    this.reconnectAttempts += 1;
+    const handleToUse = this.resumptionHandle;
+
+    this.emitProviderEvent(`resumingSession:${reason}`);
+    this.sendJson({
+      type: 'reconnecting',
+      attempt: this.reconnectAttempts,
+      maxAttempts: MAX_RECONNECT_ATTEMPTS,
+      reason,
+    });
+
+    const oldSession = this.session;
+    this.session = null;
+    if (oldSession) {
+      try {
+        oldSession.close();
+      } catch {
+        // Ignore close errors on old socket
+      }
+    }
+
+    await this.connectProviderSession(handleToUse);
+  }
+
   handleProviderMessage(message) {
+    if (message.sessionResumptionUpdate?.resumable && message.sessionResumptionUpdate?.newHandle) {
+      this.resumptionHandle = message.sessionResumptionUpdate.newHandle;
+    }
+
     if (message.setupComplete && !this.setupComplete) {
       this.setupComplete = true;
+      const isResumedSession = this.greetingSent;
       if (this.setupTimer) {
         clearTimeout(this.setupTimer);
         this.setupTimer = null;
       }
-      this.emitProviderEvent('setupComplete');
+      this.emitProviderEvent(isResumedSession ? 'setupComplete:resumed' : 'setupComplete');
       this.sendJson({
         type: 'provider_ready',
         model: this.model,
         setupLatencyMs: this.startedAt ? Date.now() - this.startedAt : null,
+        resumed: isResumedSession,
       });
-      this.triggerGreetingOnce();
+      if (!isResumedSession) {
+        this.triggerGreetingOnce();
+      }
       return;
     }
 
     if (message.goAway) {
       this.emitProviderEvent(`goAway:${message.goAway.timeLeft || 'soon'}`);
+      if (this.resumptionHandle && !this.resuming && this.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+        void this.attemptResume('goAway');
+      }
     }
 
     const sc = message.serverContent;

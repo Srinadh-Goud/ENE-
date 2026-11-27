@@ -335,8 +335,14 @@ const isMain =
 if (isMain) {
   createAppServer()
     .then(({ host, port, closeAll }) => {
+      const authStatus = createSupabaseAuthHelper().env;
       console.log(
         `[ENE 2.0] Backend server listening on http://${host}:${port} (WS: ws://${host}:${port}/ws/live)`
+      );
+      console.log(
+        authStatus.authConfigured
+          ? `[ENE 2.0] Supabase Auth: Configured (admin=${authStatus.adminConfigured}, googleOAuth=${authStatus.googleOAuthConfigured})`
+          : '[ENE 2.0] Supabase Auth: Not configured (Guest Mode active; configure Supabase vars in .env for user accounts)'
       );
       const shutdown = () => {
         void closeAll().finally(() => process.exit(0));

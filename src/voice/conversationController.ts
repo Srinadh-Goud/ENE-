@@ -140,6 +140,7 @@ export class ConversationController {
   private pendingTurnComplete = false;
   private activeTurnId = 1;
   private micMuted = false;
+  private micInitialized = false;
 
   constructor(deps: ControllerDeps = {}) {
     this.deps = deps;
@@ -263,8 +264,10 @@ export class ConversationController {
 
   async startCall(
     personalization?: PersonalizationPayload,
-    auth?: { mode: 'guest' | 'authenticated'; authToken?: string | null }
+    auth?: { mode: 'guest' | 'authenticated'; authToken?: string | null },
+    options?: { requireMic?: boolean }
   ): Promise<void> {
+    const requireMic = options?.requireMic !== false;
     // Prevent duplicate sessions while a call is already starting or active.
     if (
       this.state === 'CONNECTING' ||
@@ -284,6 +287,7 @@ export class ConversationController {
 
     this.transcripts = [];
     this.micMuted = false;
+    this.micInitialized = false;
     this.greetingRequestedAt = null;
     this.userSpeechAt = null;
     this.pendingTurnComplete = false;
@@ -356,46 +360,12 @@ export class ConversationController {
           },
         });
 
-    this.mic = this.deps.createMicCapture
-      ? this.deps.createMicCapture(ctx, {
-          onChunk: (base64Pcm) => this.handleMicChunk(myEpoch, base64Pcm),
-          onLevel: (rms) => {
-            if (myEpoch !== this.epoch) return;
-            this.micLevel = rms;
-            this.emit();
-          },
-          onError: (err) => {
-            if (myEpoch !== this.epoch) return;
-            this.failSession(err.message);
-          },
-        })
-      : createBrowserMicCapture(ctx as unknown as AudioContext, {
-          onChunk: (base64Pcm) => this.handleMicChunk(myEpoch, base64Pcm),
-          onLevel: (rms) => {
-            if (myEpoch !== this.epoch) return;
-            this.micLevel = rms;
-            this.emit();
-          },
-          onError: (err) => {
-            if (myEpoch !== this.epoch) return;
-            this.failSession(err.message);
-          },
-        });
-
-    try {
-      await this.mic.start();
-      if (myEpoch !== this.epoch) return;
-      this.diagnostics.micPermission = 'granted';
-      this.mic.setMuted(this.micMuted);
+    if (requireMic) {
+      const ok = await this.initMicrophoneForEpoch(myEpoch, ctx);
+      if (!ok) return;
+    } else {
+      this.diagnostics.micPermission = 'unknown';
       this.emit();
-    } catch (err) {
-      if (myEpoch !== this.epoch) return;
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('denied')) {
-        this.diagnostics.micPermission = 'denied';
-      }
-      this.failSession(msg);
-      return;
     }
 
     // Step 3: Connect browser WebSocket to Node.js backend relay with bounded deadline.
@@ -524,7 +494,21 @@ export class ConversationController {
         this.diagnostics.providerReady = true;
         this.diagnostics.selectedModel = msg.model;
         this.mic?.setTransmitting(true);
-        this.setState('READY');
+        if (msg.resumed) {
+          this.setState('LISTENING');
+        } else {
+          this.setState('READY');
+        }
+        break;
+      }
+
+      case 'reconnecting': {
+        this.connectionStatus = 'connecting';
+        this.diagnostics.sessionConnectionStatus = 'connecting';
+        this.diagnostics.providerReady = false;
+        this.diagnostics.lastProviderEvent = `reconnecting (${msg.attempt}/${msg.maxAttempts})`;
+        this.mic?.setTransmitting(false);
+        this.setState('CONNECTING');
         break;
       }
 
@@ -678,6 +662,76 @@ export class ConversationController {
     this.diagnostics.providerReady = false;
     this.diagnostics.lastSanitizedError = sanitizedMessage;
     this.setState('ERROR');
+  }
+
+  private async initMicrophoneForEpoch(myEpoch: number, ctx: AudioContextLike): Promise<boolean> {
+    if (this.micInitialized && this.mic) {
+      return true;
+    }
+
+    const mic = this.deps.createMicCapture
+      ? this.deps.createMicCapture(ctx, {
+          onChunk: (base64Pcm) => this.handleMicChunk(myEpoch, base64Pcm),
+          onLevel: (rms) => {
+            if (myEpoch !== this.epoch) return;
+            this.micLevel = rms;
+            this.emit();
+          },
+          onError: (err) => {
+            if (myEpoch !== this.epoch) return;
+            this.failSession(err.message);
+          },
+        })
+      : createBrowserMicCapture(ctx as unknown as AudioContext, {
+          onChunk: (base64Pcm) => this.handleMicChunk(myEpoch, base64Pcm),
+          onLevel: (rms) => {
+            if (myEpoch !== this.epoch) return;
+            this.micLevel = rms;
+            this.emit();
+          },
+          onError: (err) => {
+            if (myEpoch !== this.epoch) return;
+            this.failSession(err.message);
+          },
+        });
+
+    this.mic = mic;
+
+    try {
+      await mic.start();
+      if (myEpoch !== this.epoch) {
+        mic.stop();
+        return false;
+      }
+      this.micInitialized = true;
+      this.diagnostics.micPermission = 'granted';
+      mic.setMuted(this.micMuted);
+      if (this.diagnostics.providerReady) {
+        mic.setTransmitting(true);
+      }
+      this.emit();
+      return true;
+    } catch (err) {
+      if (myEpoch !== this.epoch) return false;
+      this.mic = null;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('denied')) {
+        this.diagnostics.micPermission = 'denied';
+      }
+      this.failSession(msg);
+      return false;
+    }
+  }
+
+  async enableMicrophone(): Promise<boolean> {
+    if (this.micInitialized && this.mic) {
+      this.mic.setTransmitting(this.diagnostics.providerReady);
+      return true;
+    }
+    if (!this.audioContext) {
+      return false;
+    }
+    return this.initMicrophoneForEpoch(this.epoch, this.audioContext);
   }
 
   toggleMute(): boolean {

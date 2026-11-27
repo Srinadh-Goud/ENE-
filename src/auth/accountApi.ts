@@ -1,5 +1,9 @@
 import type { LearnerProfile } from '../../shared/personalization.mjs';
-import type { LearnerMemoryState, RecordedSession } from '../storage/learnerMemory.ts';
+import {
+  generatePseudonymousParticipantId,
+  type LearnerMemoryState,
+  type RecordedSession,
+} from '../storage/learnerMemory.ts';
 
 export interface RemoteProfilePayload {
   profile: LearnerProfile;
@@ -93,6 +97,8 @@ export function resolveAuthenticatedMemory(
         observations: remoteProfile.observations,
         onboardingCompleted: true,
         transcriptConsent: remoteProfile.transcriptConsent,
+        studyConsent: false,
+        participantId: generatePseudonymousParticipantId(),
         sessions: remoteSessions,
         updatedAt: remoteProfile.updatedAt ?? new Date().toISOString(),
       },
@@ -115,6 +121,8 @@ export function resolveAuthenticatedMemory(
       observations: guestLocal.observations,
       onboardingCompleted: guestLocal.onboardingCompleted,
       transcriptConsent: guestLocal.transcriptConsent,
+      studyConsent: guestLocal.studyConsent,
+      participantId: guestLocal.participantId,
       sessions: remoteSessions.length > 0 ? remoteSessions : guestLocal.sessions,
       updatedAt: new Date().toISOString(),
     },

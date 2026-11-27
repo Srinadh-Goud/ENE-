@@ -23,7 +23,11 @@ import {
   SelectInput,
   TextInput,
 } from '../components/ui/Primitives.tsx';
-import { exportLearnerDataJson, type LearnerMemoryState } from '../storage/learnerMemory.ts';
+import {
+  exportLearnerDataJson,
+  exportStudyDataJson,
+  type LearnerMemoryState,
+} from '../storage/learnerMemory.ts';
 
 interface SettingsPageProps {
   memory: LearnerMemoryState;
@@ -33,6 +37,7 @@ interface SettingsPageProps {
   emailConfirmed: boolean;
   onUpdateProfile: (patch: Partial<LearnerProfile>) => void;
   onToggleTranscriptConsent: (consent: boolean) => void;
+  onToggleStudyConsent: (consent: boolean) => void;
   onClearObservations: () => void;
   onClearHistory: () => void;
   onResetAll: () => void;
@@ -50,6 +55,7 @@ export function SettingsPage({
   emailConfirmed,
   onUpdateProfile,
   onToggleTranscriptConsent,
+  onToggleStudyConsent,
   onClearObservations,
   onClearHistory,
   onResetAll,
@@ -63,6 +69,7 @@ export function SettingsPage({
   const [accountStatusMsg, setAccountStatusMsg] = useState<string | null>(null);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [exported, setExported] = useState(false);
+  const [studyExported, setStudyExported] = useState(false);
 
   const handleExport = () => {
     const json = exportLearnerDataJson(memory);
@@ -75,6 +82,19 @@ export function SettingsPage({
     URL.revokeObjectURL(url);
     setExported(true);
     setTimeout(() => setExported(false), 2000);
+  };
+
+  const handleStudyExport = () => {
+    const json = exportStudyDataJson(memory);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ene-study-export-${memory.participantId}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setStudyExported(true);
+    setTimeout(() => setStudyExported(false), 2000);
   };
 
   return (
@@ -235,15 +255,6 @@ export function SettingsPage({
                   ({emailConfirmed ? 'Email verified' : 'Verification pending'})
                 </span>
               </p>
-              <label className="flex items-center gap-2 text-[#172335]">
-                <input
-                  type="checkbox"
-                  checked={memory.transcriptConsent}
-                  onChange={(e) => onToggleTranscriptConsent(e.target.checked)}
-                  className="h-4 w-4 accent-[#007D80]"
-                />
-                <span>Save conversation transcripts to my private account (with consent)</span>
-              </label>
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F2D59F] bg-[#FEF8EC] p-3.5 text-xs text-[#94580A]">
@@ -253,6 +264,41 @@ export function SettingsPage({
               </Button>
             </div>
           )}
+
+          {/* Transcript & HAI Study Consent (applies equally to guests and signed-in users) */}
+          <div className="space-y-2.5 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-3.5 text-xs">
+            <label className="flex items-start gap-2.5 text-[#172335]">
+              <input
+                type="checkbox"
+                checked={memory.transcriptConsent}
+                onChange={(e) => onToggleTranscriptConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#007D80]"
+              />
+              <span>
+                <strong>Save conversation transcripts</strong>{' '}
+                <span className="text-[#657080]">
+                  (When unchecked, session duration metadata may save, while spoken/typed transcript
+                  text and utterance notes are not stored.)
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2.5 text-[#172335]">
+              <input
+                type="checkbox"
+                checked={memory.studyConsent}
+                onChange={(e) => onToggleStudyConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#007D80]"
+              />
+              <span>
+                <strong>Optional HAI research study consent</strong>{' '}
+                <span className="text-[#657080]">
+                  (Pseudonymous ID: <code className="font-mono">{memory.participantId}</code> —
+                  enables anonymized session-metric export excluding name, email, and raw transcripts.)
+                </span>
+              </span>
+            </label>
+          </div>
 
           {accountStatusMsg && (
             <p className="text-xs text-[#007D80]">{accountStatusMsg}</p>
@@ -268,6 +314,11 @@ export function SettingsPage({
             <Button variant="secondary" size="sm" onClick={handleExport}>
               {exported ? 'Exported JSON' : 'Export Data'}
             </Button>
+            {memory.studyConsent && (
+              <Button variant="secondary" size="sm" onClick={handleStudyExport}>
+                {studyExported ? 'Exported Study JSON' : 'Export Anonymized Study Data'}
+              </Button>
+            )}
             {memory.observations.length > 0 && (
               <Button variant="secondary" size="sm" onClick={onClearObservations}>
                 Clear Session Notes

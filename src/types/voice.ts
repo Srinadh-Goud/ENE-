@@ -73,7 +73,8 @@ export type ServerMessage =
       tutorName?: string;
       voiceName?: string;
     }
-  | { type: 'provider_ready'; model: string; setupLatencyMs: number | null }
+  | { type: 'provider_ready'; model: string; setupLatencyMs: number | null; resumed?: boolean }
+  | { type: 'reconnecting'; attempt: number; maxAttempts: number; reason: string }
   | { type: 'greeting_requested'; timestamp: number }
   | { type: 'audio'; data: string; sampleRate: number; turnId: number }
   | { type: 'transcript'; role: TranscriptRole; delta: string; finished: boolean; turnId: number }

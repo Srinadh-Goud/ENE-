@@ -219,9 +219,13 @@ export default function App() {
       transcripts: ControllerSnapshot['transcripts'];
       status: 'completed' | 'error';
     }) => {
-      const observation = buildGenuineSessionObservation(params.transcripts, params.callProfile);
-
+      const storage = authStatus === 'guest' ? window.localStorage : null;
       setMemory((prev) => {
+        const observation = buildGenuineSessionObservation(
+          params.transcripts,
+          params.callProfile,
+          prev.transcriptConsent
+        );
         let next = recordCompletedSession(
           prev,
           {
@@ -231,14 +235,10 @@ export default function App() {
             transcripts: params.transcripts,
             status: params.status,
           },
-          authStatus === 'guest' ? window.localStorage : null
+          storage
         );
         if (observation) {
-          next = appendGenuineObservation(
-            next,
-            observation,
-            authStatus === 'guest' ? window.localStorage : null
-          );
+          next = appendGenuineObservation(next, observation, storage);
         }
 
         if (authStatus === 'authenticated' && session?.access_token) {
@@ -299,7 +299,7 @@ export default function App() {
     setRoute(targetRoute);
   };
 
-  const handleStartCall = () => {
+  const handleStartCall = (options?: { requireMic?: boolean }) => {
     if (authStatus === 'unauthenticated') {
       setAuthViewMode('login');
       setRoute('auth');
@@ -320,7 +320,8 @@ export default function App() {
       },
       authStatus === 'authenticated' && session?.access_token
         ? { mode: 'authenticated', authToken: session.access_token }
-        : { mode: 'guest' }
+        : { mode: 'guest' },
+      options
     );
   };
 
@@ -504,6 +505,7 @@ export default function App() {
           onStartCall={handleStartCall}
           onEndCall={handleEndCall}
           onToggleMute={() => controllerRef.current?.toggleMute()}
+          onEnableMicrophone={() => controllerRef.current?.enableMicrophone() ?? Promise.resolve(false)}
           onSendText={(text) => controllerRef.current?.sendTextMessage(text) ?? false}
           onEnableCamera={() => cameraRef.current?.enableCamera() ?? Promise.resolve(false)}
           onDisableCamera={() => cameraRef.current?.disableCamera()}
@@ -553,6 +555,9 @@ export default function App() {
           onUpdateProfile={(patch) => syncMemoryUpdate((prev) => updateLearnerProfile(prev, patch, null))}
           onToggleTranscriptConsent={(consent) =>
             syncMemoryUpdate((prev) => ({ ...prev, transcriptConsent: consent }))
+          }
+          onToggleStudyConsent={(consent) =>
+            syncMemoryUpdate((prev) => ({ ...prev, studyConsent: consent }))
           }
           onClearObservations={() => syncMemoryUpdate((prev) => clearLearnerObservations(prev, null))}
           onClearHistory={() => {

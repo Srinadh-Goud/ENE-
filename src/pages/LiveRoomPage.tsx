@@ -41,9 +41,10 @@ interface LiveRoomPageProps {
   isCallActive: boolean;
   activeCallProfile: LearnerProfile | null;
   storedProfile: LearnerProfile;
-  onStartCall: () => void;
+  onStartCall: (options?: { requireMic?: boolean }) => void;
   onEndCall: () => void;
   onToggleMute: () => void;
+  onEnableMicrophone: () => Promise<boolean>;
   onSendText: (text: string) => boolean;
   onEnableCamera: () => Promise<boolean>;
   onDisableCamera: () => void;
@@ -91,6 +92,7 @@ export function LiveRoomPage({
   onStartCall,
   onEndCall,
   onToggleMute,
+  onEnableMicrophone,
   onSendText,
   onEnableCamera,
   onDisableCamera,
@@ -172,6 +174,9 @@ export function LiveRoomPage({
 
   const handleModeSelect = async (nextMode: InteractionMode) => {
     setMode(nextMode);
+    if (nextMode !== 'text' && isCallActive) {
+      await onEnableMicrophone();
+    }
     if (nextMode === 'video' || nextMode === 'multimodal') {
       if (camera.status !== 'active') {
         await onEnableCamera();
@@ -323,9 +328,21 @@ export function LiveRoomPage({
             <p className="font-semibold">Call error</p>
             <p className="mt-0.5 text-xs">{snapshot.diagnostics.lastSanitizedError}</p>
           </div>
-          <Button variant="danger" size="sm" onClick={onStartCall}>
-            Retry Call
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setMode('text');
+                onStartCall({ requireMic: false });
+              }}
+            >
+              Start in Text Mode
+            </Button>
+            <Button variant="danger" size="sm" onClick={() => onStartCall({ requireMic: mode !== 'text' })}>
+              Retry Call
+            </Button>
+          </div>
         </div>
       )}
 
@@ -473,9 +490,9 @@ export function LiveRoomPage({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 {!isCallActive ? (
-                  <Button size="md" onClick={onStartCall}>
+                  <Button size="md" onClick={() => onStartCall({ requireMic: mode !== 'text' })}>
                     <PhoneIcon className="h-4 w-4" />
-                    Start Call
+                    {mode === 'text' ? 'Start Text Call' : 'Start Call'}
                   </Button>
                 ) : (
                   <>
