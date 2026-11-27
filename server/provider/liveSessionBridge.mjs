@@ -8,21 +8,16 @@ import {
   sanitizeErrorMessage,
 } from './liveProbe.mjs';
 import { classifyProviderError } from './errorClassifier.mjs';
+import {
+  buildGreetingPrompt,
+  buildTutorSystemInstruction,
+  getTutorProfile,
+  sanitizeLearnerProfile,
+  sanitizeObservations,
+} from '../../shared/personalization.mjs';
 
-export const PHASE_B_SYSTEM_INSTRUCTION = [
-  'You are ENE, a warm, intelligent AI English communication companion.',
-  'Speak naturally and respond directly to what the learner says.',
-  'Keep responses conversational and reasonably short.',
-  'Remember the ongoing conversation.',
-  'Do not force a question after every response.',
-  'Allow natural pauses and topic changes.',
-  'Help the learner communicate comfortably in English.',
-  'When speech is unclear, ask for clarification rather than guessing.',
-  'Identify yourself honestly as an AI tutor.',
-].join(' ');
-
-export const GREETING_PROMPT =
-  'The learner just joined the voice call. Greet them warmly and naturally in one or two short sentences so they feel comfortable starting an English conversation.';
+export const PHASE_B_SYSTEM_INSTRUCTION = buildTutorSystemInstruction();
+export const GREETING_PROMPT = buildGreetingPrompt();
 
 const SETUP_TIMEOUT_MS = 15000;
 const GREETING_TIMEOUT_MS = 15000;
@@ -92,6 +87,8 @@ export class LiveSessionBridge {
     this.sessionId = crypto.randomUUID();
     this.session = null;
     this.model = null;
+    this.profile = sanitizeLearnerProfile(null);
+    this.observations = [];
     this.closed = false;
     this.started = false;
     this.setupComplete = false;
@@ -169,11 +166,16 @@ export class LiveSessionBridge {
 
     if (this.closed) return;
 
+    const tutor = getTutorProfile(this.profile.tutorId);
+
     this.sendJson({
       type: 'session_info',
       sessionId: this.sessionId,
       model: this.model,
       sdkVersion: this.sdkVersion,
+      tutorId: tutor.id,
+      tutorName: tutor.name,
+      voiceName: tutor.voiceName,
     });
 
     this.setupTimer = setTimeout(() => {
@@ -218,9 +220,16 @@ export class LiveSessionBridge {
     try {
       const config = {
         responseModalities: [Modality.AUDIO],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: {
+              voiceName: tutor.voiceName,
+            },
+          },
+        },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
-        systemInstruction: PHASE_B_SYSTEM_INSTRUCTION,
+        systemInstruction: buildTutorSystemInstruction(this.profile, this.observations),
       };
 
       const session = this.connectLive
@@ -372,7 +381,7 @@ export class LiveSessionBridge {
         turns: [
           {
             role: 'user',
-            parts: [{ text: GREETING_PROMPT }],
+            parts: [{ text: buildGreetingPrompt(this.profile) }],
           },
         ],
         turnComplete: true,
@@ -401,6 +410,11 @@ export class LiveSessionBridge {
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.type === 'start') {
+      if (!this.started) {
+        const personalization = msg.personalization && typeof msg.personalization === 'object' ? msg.personalization : {};
+        this.profile = sanitizeLearnerProfile(personalization.profile);
+        this.observations = sanitizeObservations(personalization.observations);
+      }
       void this.start();
       return;
     }

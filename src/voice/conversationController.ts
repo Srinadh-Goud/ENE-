@@ -1,5 +1,6 @@
 import { createBrowserMicCapture, queryMicPermission, type MicCapture } from '../audio/microphoneCapture.ts';
 import { createBrowserAudioPlayer, type AudioPlayer } from '../audio/pcmPlayer.ts';
+import type { PersonalizationPayload } from '../../shared/personalization.mjs';
 import type {
   ConnectionStatus,
   ControllerSnapshot,
@@ -81,6 +82,9 @@ function createInitialDiagnostics(): RuntimeDiagnostics {
     lastResponseLatencyMs: null,
     micMuted: false,
     sessionId: null,
+    tutorId: null,
+    tutorName: null,
+    voiceName: null,
   };
 }
 
@@ -256,7 +260,7 @@ export class ConversationController {
     this.emit();
   }
 
-  async startCall(): Promise<void> {
+  async startCall(personalization?: PersonalizationPayload): Promise<void> {
     // Prevent duplicate sessions while a call is already starting or active.
     if (
       this.state === 'CONNECTING' ||
@@ -417,7 +421,7 @@ export class ConversationController {
     ws.onopen = () => {
       if (myEpoch !== this.epoch) return;
       this.diagnostics.backendAvailable = 'reachable';
-      ws.send(JSON.stringify({ type: 'start' }));
+      ws.send(JSON.stringify(personalization ? { type: 'start', personalization } : { type: 'start' }));
       this.emit();
     };
 
@@ -483,6 +487,9 @@ export class ConversationController {
         this.diagnostics.sessionId = msg.sessionId;
         this.diagnostics.selectedModel = msg.model;
         this.diagnostics.sdkVersion = msg.sdkVersion;
+        this.diagnostics.tutorId = msg.tutorId ?? null;
+        this.diagnostics.tutorName = msg.tutorName ?? null;
+        this.diagnostics.voiceName = msg.voiceName ?? null;
         this.emit();
         break;
       }

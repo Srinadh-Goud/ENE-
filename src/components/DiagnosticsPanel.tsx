@@ -25,6 +25,12 @@ export function DiagnosticsPanel({ diagnostics, onCopyReport }: DiagnosticsPanel
     { label: 'Backend availability', value: diagnostics.backendAvailable },
     { label: 'Provider readiness', value: diagnostics.providerReady ? 'Ready' : 'Not ready' },
     { label: 'Selected model', value: diagnostics.selectedModel ?? 'Pending discovery' },
+    {
+      label: 'Active tutor / voice',
+      value: diagnostics.tutorName
+        ? `${diagnostics.tutorName}${diagnostics.voiceName ? ` (${diagnostics.voiceName})` : ''}`
+        : 'Default',
+    },
     { label: 'SDK version', value: diagnostics.sdkVersion ? `@google/genai ${diagnostics.sdkVersion}` : 'Unknown' },
     { label: 'Session connection status', value: diagnostics.sessionConnectionStatus },
     { label: 'Greeting requested', value: diagnostics.greetingRequested ? 'Yes' : 'No' },

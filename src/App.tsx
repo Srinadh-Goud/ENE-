@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
+import { getTutorProfile, type LearnerProfile } from '../shared/personalization.mjs';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel.tsx';
+import { PersonalizationPanel } from './components/PersonalizationPanel.tsx';
+import {
+  appendGenuineObservation,
+  buildGenuineSessionObservation,
+  clearLearnerObservations,
+  loadLearnerMemory,
+  resetLearnerMemory,
+  updateLearnerProfile,
+  type LearnerMemoryState,
+} from './storage/learnerMemory.ts';
 import type { ConnectionStatus, ControllerSnapshot, ConversationState } from './types/voice.ts';
 import { ConversationController } from './voice/conversationController.ts';
 
@@ -34,9 +45,11 @@ function formatDuration(startedAt: number | null, now: number): string {
 export default function App() {
   const controllerRef = useRef<ConversationController | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const activeCallProfileRef = useRef<LearnerProfile | null>(null);
   const [snapshot, setSnapshot] = useState<ControllerSnapshot>(() =>
     new ConversationController().getSnapshot()
   );
+  const [memory, setMemory] = useState<LearnerMemoryState>(() => loadLearnerMemory());
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -73,6 +86,28 @@ export default function App() {
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [snapshot.transcripts]);
 
+  const handleStartCall = () => {
+    const callProfile = { ...memory.profile };
+    activeCallProfileRef.current = callProfile;
+    void controllerRef.current?.startCall({
+      profile: callProfile,
+      observations: memory.observations,
+    });
+  };
+
+  const handleEndCall = () => {
+    const latestTranscripts = controllerRef.current?.getSnapshot().transcripts ?? snapshot.transcripts;
+    const callProfile = activeCallProfileRef.current ?? memory.profile;
+    const observation = buildGenuineSessionObservation(latestTranscripts, callProfile);
+    controllerRef.current?.endCall();
+    activeCallProfileRef.current = null;
+    if (observation) {
+      setMemory((prev) => appendGenuineObservation(prev, observation));
+    }
+  };
+
+  const displayProfile = isCallActive && activeCallProfileRef.current ? activeCallProfileRef.current : memory.profile;
+  const activeTutor = getTutorProfile(displayProfile.tutorId);
   const conn = CONNECTION_LABELS[snapshot.connectionStatus];
   const micBarPercent = Math.min(100, Math.round(snapshot.micLevel * 320));
   const tutorBarPercent = Math.min(100, Math.round(snapshot.tutorLevel * 320));
@@ -86,11 +121,11 @@ export default function App() {
             <div className="flex items-center gap-2.5">
               <h1 className="text-lg font-semibold tracking-tight text-white">ENE 2.0</h1>
               <span className="rounded-md bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">
-                Phase B Voice Engine
+                Personalized Voice Companion
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-400">
-              Ee Nagaraniki Emaindi — Real-time Gemini Live voice diagnostic interface
+              Ee Nagaraniki Emaindi — Adaptive multilingual English conversation
             </p>
           </div>
 
@@ -114,6 +149,16 @@ export default function App() {
           </div>
         </header>
 
+        {/* Personalization Panel */}
+        <PersonalizationPanel
+          profile={memory.profile}
+          observations={memory.observations}
+          isCallActive={isCallActive}
+          onChangeProfile={(patch) => setMemory((prev) => updateLearnerProfile(prev, patch))}
+          onClearObservations={() => setMemory((prev) => clearLearnerObservations(prev))}
+          onResetPreferences={() => setMemory(resetLearnerMemory())}
+        />
+
         {/* Error banner */}
         {snapshot.state === 'ERROR' && snapshot.diagnostics.lastSanitizedError && (
           <div
@@ -126,7 +171,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => void controllerRef.current?.startCall()}
+              onClick={handleStartCall}
               className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-rose-500"
             >
               Retry Call
@@ -148,13 +193,16 @@ export default function App() {
                   }}
                 />
                 <div className="flex h-24 w-24 items-center justify-center rounded-full border border-slate-700 bg-gradient-to-br from-slate-800 to-slate-900 shadow-inner">
-                  <span className="text-2xl font-semibold tracking-wide text-cyan-300">ENE</span>
+                  <span className="text-xl font-semibold tracking-wide text-cyan-300">
+                    {activeTutor.name}
+                  </span>
                 </div>
               </div>
 
-              <h2 className="text-base font-semibold text-white">ENE AI Companion</h2>
+              <h2 className="text-base font-semibold text-white">{activeTutor.name}</h2>
+              <p className="mt-0.5 text-xs text-cyan-300/90">{activeTutor.title}</p>
               <p className="mt-1 text-xs text-slate-400">
-                Honest AI English communication tutor · Native Live audio
+                {displayProfile.nativeLanguage} · {displayProfile.englishLevel} · Voice {activeTutor.voiceName}
               </p>
 
               {/* Audio activity indicators */}
@@ -192,10 +240,10 @@ export default function App() {
               {!isCallActive ? (
                 <button
                   type="button"
-                  onClick={() => void controllerRef.current?.startCall()}
+                  onClick={handleStartCall}
                   className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-500 active:scale-[0.99]"
                 >
-                  Start Call
+                  Start Call with {activeTutor.name}
                 </button>
               ) : (
                 <>
@@ -213,7 +261,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => controllerRef.current?.endCall()}
+                    onClick={handleEndCall}
                     className="w-full rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-500"
                   >
                     End Call
@@ -236,8 +284,8 @@ export default function App() {
               {snapshot.transcripts.length === 0 ? (
                 <div className="flex h-full items-center justify-center text-center text-sm text-slate-500">
                   {isCallActive
-                    ? 'Waiting for tutor greeting or speech transcription...'
-                    : 'Click Start Call. The AI tutor will greet you first and listen automatically.'}
+                    ? `Waiting for ${activeTutor.name}'s greeting or speech transcription...`
+                    : `Click Start Call with ${activeTutor.name}. Your tutor will greet you first and listen automatically.`}
                 </div>
               ) : (
                 snapshot.transcripts.map((entry) => (
@@ -246,14 +294,14 @@ export default function App() {
                     className={`flex flex-col ${entry.role === 'user' ? 'items-end' : 'items-start'}`}
                   >
                     <span className="mb-1 text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                      {entry.role === 'user' ? 'You' : 'ENE Tutor'}
+                      {entry.role === 'user' ? displayProfile.learnerName || 'You' : activeTutor.name}
                       {entry.interrupted ? ' · interrupted' : !entry.finalized ? ' · live' : ''}
                     </span>
                     <div
                       className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
                         entry.role === 'user'
-                          ? 'bg-emerald-950/70 text-emerald-100 border border-emerald-800/50'
-                          : 'bg-slate-800/90 text-slate-100 border border-slate-700/60'
+                          ? 'border border-emerald-800/50 bg-emerald-950/70 text-emerald-100'
+                          : 'border border-slate-700/60 bg-slate-800/90 text-slate-100'
                       }`}
                     >
                       {entry.text}

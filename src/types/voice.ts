@@ -47,6 +47,9 @@ export interface RuntimeDiagnostics {
   lastResponseLatencyMs: number | null;
   micMuted: boolean;
   sessionId: string | null;
+  tutorId?: string | null;
+  tutorName?: string | null;
+  voiceName?: string | null;
 }
 
 export interface ControllerSnapshot {
@@ -60,7 +63,15 @@ export interface ControllerSnapshot {
 }
 
 export type ServerMessage =
-  | { type: 'session_info'; sessionId: string; model: string; sdkVersion: string }
+  | {
+      type: 'session_info';
+      sessionId: string;
+      model: string;
+      sdkVersion: string;
+      tutorId?: string;
+      tutorName?: string;
+      voiceName?: string;
+    }
   | { type: 'provider_ready'; model: string; setupLatencyMs: number | null }
   | { type: 'greeting_requested'; timestamp: number }
   | { type: 'audio'; data: string; sampleRate: number; turnId: number }

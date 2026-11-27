@@ -1,0 +1,227 @@
+export const NATIVE_LANGUAGES = [
+  'Telugu',
+  'Tamil',
+  'Hindi',
+  'Kannada',
+  'Malayalam',
+  'English',
+];
+
+export const ENGLISH_LEVELS = [
+  {
+    id: 'Beginner',
+    label: 'Beginner',
+    guidance: 'Use simple everyday English, clear pacing, and short sentences without sounding childish.',
+  },
+  {
+    id: 'Intermediate',
+    label: 'Intermediate',
+    guidance: 'Use natural conversational English, introduce helpful everyday expressions, and build smooth fluency.',
+  },
+  {
+    id: 'Advanced',
+    label: 'Advanced',
+    guidance: 'Use richer vocabulary, nuanced phrasing, and natural professional or social expression.',
+  },
+];
+
+export const CORRECTION_MODES = [
+  {
+    id: 'conversation_first',
+    label: 'Conversation First',
+    description: 'Minimal corrections. Prioritize natural communication.',
+    guidance:
+      'Keep corrections minimal so the conversation flows naturally. Only gently clarify or rephrase if a mistake makes the meaning unclear.',
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    description: 'Occasional gentle corrections while continuing the conversation.',
+    guidance:
+      'Give occasional gentle corrections or a more natural phrasing when helpful, then immediately continue the conversation naturally.',
+  },
+  {
+    id: 'intensive',
+    label: 'Intensive Learning',
+    description: 'More frequent corrections and simple explanations.',
+    guidance:
+      'Offer clear, supportive corrections more frequently with a brief, simple explanation and a natural example, while keeping the tone encouraging.',
+  },
+];
+
+export const TUTOR_PROFILES = [
+  {
+    id: 'maya',
+    name: 'Maya',
+    title: 'Friendly Everyday Companion',
+    description: 'Warm, relaxed everyday conversation partner for building comfort and natural flow.',
+    voiceName: 'Aoede',
+    styleGuidance:
+      'You are warm, friendly, and relatable. Keep conversations relaxed and engaging like a supportive friend.',
+  },
+  {
+    id: 'anand',
+    name: 'Anand',
+    title: 'Patient Beginner Coach',
+    description: 'Unhurried, encouraging coach ideal for hesitant speakers and gentle confidence building.',
+    voiceName: 'Puck',
+    styleGuidance:
+      'You are extra patient, reassuring, and unhurried. Celebrate small steps and help the learner feel zero pressure when speaking.',
+  },
+  {
+    id: 'alex',
+    name: 'Alex',
+    title: 'Professional & Interview Coach',
+    description: 'Structured, supportive coach for workplace communication, interviews, and clear articulation.',
+    voiceName: 'Charon',
+    styleGuidance:
+      'You are calm, clear, and practical. Help the learner express ideas crisply and professionally without sounding stiff.',
+  },
+  {
+    id: 'sofia',
+    name: 'Sofia',
+    title: 'Engaging Social Companion',
+    description: 'Lively, expressive partner for casual banter, storytelling, and spontaneous thinking.',
+    voiceName: 'Zephyr',
+    styleGuidance:
+      'You are lively, expressive, and genuinely curious. Bring natural energy and conversational warmth to everyday topics.',
+  },
+];
+
+export const LEARNING_GOAL_PRESETS = [
+  'Everyday fluency & confidence',
+  'College communication',
+  'Job & internship interviews',
+  'Speaking naturally without translating word-by-word',
+];
+
+export const DEFAULT_LEARNER_PROFILE = {
+  learnerName: '',
+  nativeLanguage: 'Telugu',
+  englishLevel: 'Intermediate',
+  learningGoal: 'Everyday fluency & confidence',
+  interests: '',
+  correctionMode: 'balanced',
+  tutorId: 'maya',
+};
+
+function sanitizeShortText(value, maxLen, fallback = '') {
+  if (typeof value !== 'string') return fallback;
+  const cleaned = value.replace(/[\r\n\t]+/g, ' ').trim();
+  if (!cleaned) return fallback;
+  return cleaned.slice(0, maxLen);
+}
+
+export function getTutorProfile(tutorId) {
+  return TUTOR_PROFILES.find((t) => t.id === tutorId) || TUTOR_PROFILES[0];
+}
+
+export function getEnglishLevelConfig(levelId) {
+  return ENGLISH_LEVELS.find((l) => l.id === levelId) || ENGLISH_LEVELS[1];
+}
+
+export function getCorrectionModeConfig(modeId) {
+  return CORRECTION_MODES.find((m) => m.id === modeId) || CORRECTION_MODES[1];
+}
+
+/**
+ * Validate and sanitize untrusted client personalization payloads before using them
+ * in backend prompts or persisting them locally.
+ */
+export function sanitizeLearnerProfile(rawProfile) {
+  const input = rawProfile && typeof rawProfile === 'object' ? rawProfile : {};
+  const nativeLanguage = NATIVE_LANGUAGES.includes(input.nativeLanguage)
+    ? input.nativeLanguage
+    : DEFAULT_LEARNER_PROFILE.nativeLanguage;
+  const englishLevel = ENGLISH_LEVELS.some((l) => l.id === input.englishLevel)
+    ? input.englishLevel
+    : DEFAULT_LEARNER_PROFILE.englishLevel;
+  const correctionMode = CORRECTION_MODES.some((m) => m.id === input.correctionMode)
+    ? input.correctionMode
+    : DEFAULT_LEARNER_PROFILE.correctionMode;
+  const tutorId = TUTOR_PROFILES.some((t) => t.id === input.tutorId)
+    ? input.tutorId
+    : DEFAULT_LEARNER_PROFILE.tutorId;
+
+  return {
+    learnerName: sanitizeShortText(input.learnerName, 50, ''),
+    nativeLanguage,
+    englishLevel,
+    learningGoal: sanitizeShortText(input.learningGoal, 140, DEFAULT_LEARNER_PROFILE.learningGoal),
+    interests: sanitizeShortText(input.interests, 160, ''),
+    correctionMode,
+    tutorId,
+  };
+}
+
+export function sanitizeObservations(rawObservations) {
+  if (!Array.isArray(rawObservations)) return [];
+  return rawObservations
+    .map((item) => sanitizeShortText(item, 180, ''))
+    .filter(Boolean)
+    .slice(-3);
+}
+
+/**
+ * Centralized, non-conflicting system instruction builder combining tutor persona,
+ * learner profile, multilingual assistance, and genuine prior observations.
+ */
+export function buildTutorSystemInstruction(rawProfile, rawObservations = []) {
+  const profile = sanitizeLearnerProfile(rawProfile);
+  const tutor = getTutorProfile(profile.tutorId);
+  const level = getEnglishLevelConfig(profile.englishLevel);
+  const correction = getCorrectionModeConfig(profile.correctionMode);
+  const observations = sanitizeObservations(rawObservations);
+
+  const lines = [
+    `You are ${tutor.name}, ${tutor.title} in ENE (Ee Nagaraniki Emaindi), an intelligent AI English communication companion.`,
+    tutor.styleGuidance,
+    'Identify yourself honestly as an AI tutor if asked; never claim to be a human.',
+    '',
+    'Learner profile:',
+    profile.learnerName ? `- Name: ${profile.learnerName}` : '- Name: Not provided',
+    `- English level: ${level.id} (${level.guidance})`,
+    `- Primary learning goal: ${profile.learningGoal}`,
+    profile.interests ? `- Interests: ${profile.interests}` : null,
+    `- Native language: ${profile.nativeLanguage}`,
+    '',
+    'Conversation & teaching behavior:',
+    '- Speak naturally and respond directly to the learner’s meaning and context, never with scripted templates.',
+    '- Remember details shared earlier in this conversation and avoid repetitive acknowledgments like repeating the same praise every turn.',
+    '- Do not force a question at the end of every response; sometimes offer a warm comment, brief observation, or helpful suggestion.',
+    '- Keep responses conversational and reasonably short; do not turn casual chats into a formal grammar lecture.',
+    '- Respect topic changes, thinking pauses, and requests to stop, slow down, repeat, or explain.',
+    `- Correction preference (${correction.label}): ${correction.guidance}`,
+    '- Never treat unclear, incomplete, or uncertain speech transcription as a confirmed grammar mistake; ask briefly for clarification instead.',
+  ].filter((line) => line !== null);
+
+  if (profile.nativeLanguage !== 'English') {
+    lines.push(
+      `- Multilingual support (${profile.nativeLanguage}): Allow natural code-switching between English and ${profile.nativeLanguage}. When the learner mixes ${profile.nativeLanguage} words or struggles to express a thought, understand what they mean, share a natural English expression, explain briefly in ${profile.nativeLanguage} when helpful, and continue the conversation.`
+    );
+  }
+
+  if (observations.length > 0) {
+    lines.push('', 'Genuine context from earlier sessions (reference only if relevant):');
+    for (const obs of observations) {
+      lines.push(`- ${obs}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Build a concise, single-shot initiation instruction so the tutor speaks first
+ * with a dynamic greeting tailored to the tutor persona and learner profile.
+ */
+export function buildGreetingPrompt(rawProfile) {
+  const profile = sanitizeLearnerProfile(rawProfile);
+  const tutor = getTutorProfile(profile.tutorId);
+  const namePart = profile.learnerName ? ` named ${profile.learnerName}` : '';
+  const goalPart = profile.learningGoal ? ` Their goal is: ${profile.learningGoal}.` : '';
+  return (
+    `The learner${namePart} (${profile.englishLevel} English, native language ${profile.nativeLanguage}) just started the voice call with you (${tutor.name}).` +
+    `${goalPart} Greet them warmly and naturally in one or two short sentences tailored to your personality and their level, and invite an easy, comfortable conversation. Vary your phrasing naturally.`
+  );
+}
