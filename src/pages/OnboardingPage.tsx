@@ -32,10 +32,10 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
   };
 
   return (
-    <div className="min-h-screen bg-[#F9F7F3] px-4 py-8 text-[#172335] sm:px-6">
-      <div className="mx-auto max-w-3xl space-y-6">
+    <div className="min-h-dvh bg-[#F9F7F3] px-4 py-5 text-[#172335] sm:px-6">
+      <div className="mx-auto max-w-3xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <EneLogo size="md" showFullName />
+          <EneLogo size="sm" showFullName />
           <Button variant="ghost" size="sm" onClick={onSkip}>
             Skip to Home
           </Button>
@@ -43,10 +43,10 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
 
         <div>
           <Badge tone="cyan">Step {step} of {TOTAL_STEPS}</Badge>
-          <h1 className="mt-2 font-editorial text-2xl font-semibold tracking-tight text-[#172335] sm:text-3xl">
+          <h1 className="mt-1.5 font-editorial text-[clamp(1.35rem,2.3vw,1.85rem)] font-semibold tracking-tight text-[#172335]">
             Personalize your ENE companion
           </h1>
-          <p className="mt-1 text-sm text-[#657080]">
+          <p className="mt-0.5 text-sm text-[#657080]">
             Tell us how you prefer to practice. Every preference can be updated anytime in Settings.
           </p>
         </div>
@@ -62,7 +62,7 @@ export function OnboardingPage({ initialProfile, onComplete, onSkip }: Onboardin
           ))}
         </div>
 
-        <Card className="p-6 sm:p-8">
+        <Card className="p-5 sm:p-6">
           {step === 1 && (
             <div className="space-y-5">
               <div>

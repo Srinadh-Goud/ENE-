@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { TUTOR_PROFILES } from '../../shared/personalization.mjs';
 import { EneLogo } from '../components/ui/EneLogo.tsx';
-import { ShieldIcon } from '../components/ui/Icons.tsx';
+import { EyeIcon, EyeOffIcon, ShieldIcon } from '../components/ui/Icons.tsx';
 import { Badge, Button, Card, FieldLabel, TextInput } from '../components/ui/Primitives.tsx';
 import { TutorPortrait } from '../components/voice/TutorPortrait.tsx';
 import { isGoogleOAuthEnabled, isSupabaseConfigured, supabase } from '../lib/supabaseClient.ts';
@@ -26,6 +26,8 @@ export function AuthPage({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -37,6 +39,8 @@ export function AuthPage({
 
   const switchMode = (next: AuthViewMode) => {
     resetMessages();
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setMode(next);
   };
 
@@ -44,7 +48,7 @@ export function AuthPage({
     e.preventDefault();
     resetMessages();
     if (!supabase) {
-      setErrorMsg('Supabase Auth is not configured in .env yet.');
+      setErrorMsg('Account sign-in is unavailable right now. You can continue as a Guest.');
       return;
     }
     setBusy(true);
@@ -65,7 +69,7 @@ export function AuthPage({
     e.preventDefault();
     resetMessages();
     if (!supabase) {
-      setErrorMsg('Supabase Auth is not configured in .env yet.');
+      setErrorMsg('Account registration is unavailable right now. You can continue as a Guest.');
       return;
     }
     if (password.length < 8) {
@@ -93,7 +97,7 @@ export function AuthPage({
       }
       if (!data.session) {
         setInfoMsg(
-          'Account created. Check your email inbox and click the verification link before signing in.'
+          'Account created. Check your inbox and open the verification link before signing in.'
         );
       }
     } finally {
@@ -105,7 +109,7 @@ export function AuthPage({
     e.preventDefault();
     resetMessages();
     if (!supabase) {
-      setErrorMsg('Supabase Auth is not configured in .env yet.');
+      setErrorMsg('Password reset is unavailable right now.');
       return;
     }
     setBusy(true);
@@ -118,7 +122,7 @@ export function AuthPage({
         return;
       }
       setInfoMsg(
-        'If an account exists for that email, a password reset link has been sent. Open it in this browser to set a new password.'
+        'If an account matches that email, a password reset link has been sent to your inbox.'
       );
     } finally {
       setBusy(false);
@@ -129,7 +133,7 @@ export function AuthPage({
     e.preventDefault();
     resetMessages();
     if (!supabase) {
-      setErrorMsg('Supabase Auth is not configured in .env yet.');
+      setErrorMsg('Password update is unavailable right now.');
       return;
     }
     if (password.length < 8) {
@@ -156,12 +160,7 @@ export function AuthPage({
 
   const handleGoogleLogin = async () => {
     resetMessages();
-    if (!supabase || !isGoogleOAuthEnabled) {
-      setErrorMsg(
-        'Google OAuth is not enabled in environment configuration. Enable it in Supabase Auth and set VITE_SUPABASE_GOOGLE_OAUTH_ENABLED=true.'
-      );
-      return;
-    }
+    if (!supabase || !isGoogleOAuthEnabled) return;
     setBusy(true);
     try {
       const { error } = await supabase.auth.signInWithOAuth({
@@ -179,11 +178,11 @@ export function AuthPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#F9F7F3] text-[#172335]">
+    <div className="flex min-h-dvh flex-col bg-[#F9F7F3] text-[#172335]">
       <header className="border-b border-[#E0DCD5] bg-[#FFFFFF]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <button type="button" onClick={onBackToLanding} className="text-left">
-            <EneLogo size="md" showFullName />
+            <EneLogo size="sm" showFullName />
           </button>
           <Button variant="ghost" size="sm" onClick={onContinueAsGuest}>
             Continue as Guest
@@ -191,306 +190,403 @@ export function AuthPage({
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl grid-cols-1 items-start gap-10 px-5 py-10 sm:px-8 lg:grid-cols-12 lg:py-14">
-        {/* Editorial Left Panel */}
-        <div className="space-y-6 lg:col-span-6">
-          <Badge tone="cyan">Think freely. Speak confidently.</Badge>
-          <h1 className="font-editorial text-3xl font-semibold leading-tight text-[#172335] sm:text-4xl">
-            Your personal English communication space.
-          </h1>
-          <p className="max-w-lg text-sm leading-relaxed text-[#657080]">
-            Sign in to save your tutor preferences, learning goals, and consented conversation
-            transcripts securely across sessions—or try Guest Mode right away without registering.
-          </p>
-
-          <Card className="p-5">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#657080]">
-              Meet your AI Tutors
+      <main className="mx-auto flex w-full max-w-5xl flex-1 items-center px-4 py-4 sm:px-6 lg:py-5">
+        <div className="grid w-full grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-8">
+          {/* Compact Editorial Intro */}
+          <div className="space-y-3.5 lg:col-span-5">
+            <Badge tone="cyan">Think freely. Speak confidently.</Badge>
+            <h1 className="font-editorial text-[clamp(1.5rem,2.5vw,2.15rem)] font-semibold leading-[1.18] text-[#172335]">
+              Your calm space to speak English naturally.
+            </h1>
+            <p className="text-sm leading-relaxed text-[#657080]">
+              Save your tutor preferences, learning goals, and consented conversation history across
+              sessions—or start right away in Guest Mode.
             </p>
-            <div className="grid grid-cols-2 gap-3">
-              {TUTOR_PROFILES.map((tutor) => (
-                <div
-                  key={tutor.id}
-                  className="flex items-center gap-3 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-2.5"
-                >
-                  <TutorPortrait tutor={tutor} size="sm" />
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-[#172335]">{tutor.name}</p>
-                    <p className="truncate text-[11px] text-[#007D80]">{tutor.title}</p>
+
+            {/* Compact 2x2 Tutor Preview */}
+            <Card className="p-3">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#657080]">
+                AI Tutor Companions
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {TUTOR_PROFILES.map((tutor) => (
+                  <div
+                    key={tutor.id}
+                    className="flex min-w-0 items-center gap-2.5 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] px-2.5 py-2"
+                  >
+                    <TutorPortrait tutor={tutor} size="sm" />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-[#172335]">{tutor.name}</p>
+                      <p className="truncate text-[11px] text-[#007D80]">{tutor.title}</p>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-
-          <div className="flex items-start gap-3 rounded-2xl border border-[#E0DCD5] bg-[#FFFFFF] p-4 text-xs leading-relaxed text-[#657080]">
-            <ShieldIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#007D80]" />
-            <span>
-              Authentication uses Supabase Auth with Row Level Security so your profile and saved
-              transcripts remain private to your account. Raw microphone audio and camera video are
-              never stored.
-            </span>
-          </div>
-        </div>
-
-        {/* Auth Form Card */}
-        <div className="lg:col-span-6">
-          <Card className="p-6 sm:p-8">
-            {!isSupabaseConfigured && (
-              <div className="mb-5 rounded-xl border border-[#F2D59F] bg-[#FEF8EC] px-4 py-3 text-xs leading-relaxed text-[#94580A]">
-                <p className="font-semibold">Supabase credentials not configured</p>
-                <p className="mt-1">
-                  Account sign-in and registration require <code>VITE_SUPABASE_URL</code> and{' '}
-                  <code>VITE_SUPABASE_ANON_KEY</code> in <code>.env</code>. You can still use{' '}
-                  <strong>Continue as Guest</strong> below to practice with the live voice & camera
-                  tutor.
-                </p>
+                ))}
               </div>
-            )}
+            </Card>
 
-            <div className="mb-6 flex items-center justify-between border-b border-[#E0DCD5] pb-4">
-              <div>
-                <h2 className="font-editorial text-2xl font-semibold text-[#172335]">
+            <div className="flex items-start gap-2.5 rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] px-3.5 py-2.5 text-xs leading-snug text-[#657080]">
+              <ShieldIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#007D80]" />
+              <span>
+                Private account storage with Row Level Security. Microphone audio and camera video
+                are never recorded.
+              </span>
+            </div>
+          </div>
+
+          {/* Compact Auth Card */}
+          <div className="w-full lg:col-span-7">
+            <Card className="mx-auto w-full max-w-md p-5 sm:p-6">
+              {(mode === 'login' || mode === 'register') && (
+                <div
+                  className="mb-4 grid grid-cols-2 rounded-xl border border-[#E0DCD5] bg-[#F5F2EC] p-1"
+                  role="tablist"
+                  aria-label="Authentication mode"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'login'}
+                    onClick={() => switchMode('login')}
+                    className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                      mode === 'login'
+                        ? 'bg-[#FFFFFF] text-[#172335] shadow-xs'
+                        : 'text-[#657080] hover:text-[#172335]'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'register'}
+                    onClick={() => switchMode('register')}
+                    className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                      mode === 'register'
+                        ? 'bg-[#FFFFFF] text-[#172335] shadow-xs'
+                        : 'text-[#657080] hover:text-[#172335]'
+                    }`}
+                  >
+                    Create Account
+                  </button>
+                </div>
+              )}
+
+              <div className="mb-3.5">
+                <h2 className="font-editorial text-xl font-semibold text-[#172335]">
                   {mode === 'login' && 'Welcome back'}
                   {mode === 'register' && 'Create your account'}
                   {mode === 'forgot' && 'Reset your password'}
-                  {mode === 'reset' && 'Choose a new password'}
+                  {mode === 'reset' && 'Set a new password'}
                 </h2>
-                <p className="mt-1 text-xs text-[#657080]">
-                  {mode === 'login' && 'Sign in to access your saved tutor profile and history.'}
-                  {mode === 'register' && 'Save your preferences and consented transcripts across sessions.'}
-                  {mode === 'forgot' && 'Enter your account email to receive a recovery link.'}
-                  {mode === 'reset' && 'Enter a new password for your ENE account.'}
+                <p className="mt-0.5 text-xs text-[#657080]">
+                  {mode === 'login' && 'Sign in to continue with your saved tutor and history.'}
+                  {mode === 'register' && 'Personalize your tutor and keep your progress.'}
+                  {mode === 'forgot' && 'Enter your email to receive a password reset link.'}
+                  {mode === 'reset' && 'Choose a new password for your account.'}
                 </p>
               </div>
-            </div>
 
-            {errorMsg && (
-              <div
-                role="alert"
-                className="mb-4 rounded-xl border border-[#F3C2C7] bg-[#FDF1F2] px-4 py-3 text-xs text-[#A42534]"
-              >
-                {errorMsg}
-              </div>
-            )}
-
-            {infoMsg && (
-              <div
-                role="status"
-                className="mb-4 rounded-xl border border-[#BBE5CE] bg-[#ECF8F1] px-4 py-3 text-xs text-[#15693F]"
-              >
-                {infoMsg}
-              </div>
-            )}
-
-            {mode === 'login' && (
-              <form onSubmit={handleLogin} className="space-y-4">
-                <FieldLabel label="Email address">
-                  <TextInput
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Password">
-                  <TextInput
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Your password"
-                  />
-                </FieldLabel>
-
-                <div className="flex items-center justify-between text-xs">
-                  <button
-                    type="button"
-                    onClick={() => switchMode('forgot')}
-                    className="font-medium text-[#007D80] hover:underline"
-                  >
-                    Forgot password?
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => switchMode('register')}
-                    className="font-medium text-[#172335] hover:text-[#007D80]"
-                  >
-                    Create account
-                  </button>
+              {!isSupabaseConfigured && (
+                <div className="mb-3.5 rounded-xl border border-[#F2D59F] bg-[#FEF8EC] px-3.5 py-2.5 text-xs text-[#94580A]">
+                  Account sign-in is currently unavailable on this server. You can start
+                  immediately using <strong>Continue as Guest</strong> below.
                 </div>
+              )}
 
-                <Button type="submit" size="lg" className="w-full" disabled={busy || !isSupabaseConfigured}>
-                  {busy ? 'Signing in...' : 'Sign In'}
-                </Button>
-              </form>
-            )}
-
-            {mode === 'register' && (
-              <form onSubmit={handleRegister} className="space-y-4">
-                <FieldLabel label="Preferred Name (Optional)">
-                  <TextInput
-                    maxLength={50}
-                    value={preferredName}
-                    onChange={(e) => setPreferredName(e.target.value)}
-                    placeholder="How your tutor should greet you"
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Email address">
-                  <TextInput
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Password" hint="Minimum 8 characters">
-                  <TextInput
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Create a strong password"
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Confirm Password">
-                  <TextInput
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Repeat password"
-                  />
-                </FieldLabel>
-
-                <Button type="submit" size="lg" className="w-full" disabled={busy || !isSupabaseConfigured}>
-                  {busy ? 'Creating account...' : 'Create Account'}
-                </Button>
-
-                <p className="text-center text-xs text-[#657080]">
-                  Already have an account?{' '}
-                  <button
-                    type="button"
-                    onClick={() => switchMode('login')}
-                    className="font-medium text-[#007D80] hover:underline"
-                  >
-                    Sign in
-                  </button>
-                </p>
-              </form>
-            )}
-
-            {mode === 'forgot' && (
-              <form onSubmit={handleForgotPassword} className="space-y-4">
-                <FieldLabel label="Account email">
-                  <TextInput
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                  />
-                </FieldLabel>
-
-                <Button type="submit" size="lg" className="w-full" disabled={busy || !isSupabaseConfigured}>
-                  {busy ? 'Sending link...' : 'Send Password Reset Link'}
-                </Button>
-
-                <p className="text-center text-xs text-[#657080]">
-                  Remembered your password?{' '}
-                  <button
-                    type="button"
-                    onClick={() => switchMode('login')}
-                    className="font-medium text-[#007D80] hover:underline"
-                  >
-                    Back to Sign In
-                  </button>
-                </p>
-              </form>
-            )}
-
-            {mode === 'reset' && (
-              <form onSubmit={handleResetPassword} className="space-y-4">
-                <FieldLabel label="New Password" hint="Minimum 8 characters">
-                  <TextInput
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </FieldLabel>
-
-                <FieldLabel label="Confirm New Password">
-                  <TextInput
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                  />
-                </FieldLabel>
-
-                <Button type="submit" size="lg" className="w-full" disabled={busy || !isSupabaseConfigured}>
-                  {busy ? 'Updating...' : 'Update Password'}
-                </Button>
-              </form>
-            )}
-
-            {(mode === 'login' || mode === 'register') && (
-              <>
-                <div className="my-5 flex items-center gap-3 text-xs text-[#657080]">
-                  <div className="h-px flex-1 bg-[#E0DCD5]" />
-                  <span>or</span>
-                  <div className="h-px flex-1 bg-[#E0DCD5]" />
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="mb-3 rounded-xl border border-[#F3C2C7] bg-[#FDF1F2] px-3.5 py-2.5 text-xs text-[#A42534]"
+                >
+                  {errorMsg}
                 </div>
+              )}
 
-                <div className="space-y-2.5">
+              {infoMsg && (
+                <div
+                  role="status"
+                  className="mb-3 rounded-xl border border-[#BBE5CE] bg-[#ECF8F1] px-3.5 py-2.5 text-xs text-[#15693F]"
+                >
+                  {infoMsg}
+                </div>
+              )}
+
+              {mode === 'login' && (
+                <form onSubmit={handleLogin} className="space-y-3">
+                  <FieldLabel label="Email address">
+                    <TextInput
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                    />
+                  </FieldLabel>
+
+                  <FieldLabel label="Password">
+                    <div className="relative">
+                      <TextInput
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Your password"
+                        className="pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-2 flex items-center px-1.5 text-[#657080] hover:text-[#172335]"
+                      >
+                        {showPassword ? (
+                          <EyeOffIcon className="h-4 w-4" />
+                        ) : (
+                          <EyeIcon className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </FieldLabel>
+
+                  <div className="flex items-center justify-end text-xs">
+                    <button
+                      type="button"
+                      onClick={() => switchMode('forgot')}
+                      className="font-medium text-[#007D80] hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+
                   <Button
-                    variant="secondary"
+                    type="submit"
                     size="md"
                     className="w-full"
-                    disabled={busy || !isGoogleOAuthEnabled}
-                    onClick={() => void handleGoogleLogin()}
-                    title={
-                      isGoogleOAuthEnabled
-                        ? 'Continue with Google'
-                        : 'Configure Google OAuth in Supabase & set VITE_SUPABASE_GOOGLE_OAUTH_ENABLED=true'
-                    }
+                    disabled={busy || !isSupabaseConfigured}
                   >
-                    {isGoogleOAuthEnabled
-                      ? 'Continue with Google'
-                      : 'Google Sign-In (Configure OAuth in .env)'}
+                    {busy ? 'Signing in...' : 'Sign In'}
+                  </Button>
+                </form>
+              )}
+
+              {mode === 'register' && (
+                <form onSubmit={handleRegister} className="space-y-2.5">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <FieldLabel label="Preferred Name">
+                      <TextInput
+                        maxLength={50}
+                        value={preferredName}
+                        onChange={(e) => setPreferredName(e.target.value)}
+                        placeholder="Optional"
+                      />
+                    </FieldLabel>
+
+                    <FieldLabel label="Email address">
+                      <TextInput
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                      />
+                    </FieldLabel>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <FieldLabel label="Password (8+ chars)">
+                      <div className="relative">
+                        <TextInput
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Create password"
+                          className="pr-9"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="absolute inset-y-0 right-1.5 flex items-center px-1 text-[#657080] hover:text-[#172335]"
+                        >
+                          {showPassword ? (
+                            <EyeOffIcon className="h-4 w-4" />
+                          ) : (
+                            <EyeIcon className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </FieldLabel>
+
+                    <FieldLabel label="Confirm Password">
+                      <div className="relative">
+                        <TextInput
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Repeat password"
+                          className="pr-9"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmPassword((v) => !v)}
+                          aria-label={
+                            showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'
+                          }
+                          className="absolute inset-y-0 right-1.5 flex items-center px-1 text-[#657080] hover:text-[#172335]"
+                        >
+                          {showConfirmPassword ? (
+                            <EyeOffIcon className="h-4 w-4" />
+                          ) : (
+                            <EyeIcon className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </FieldLabel>
+                  </div>
+
+                  <Button
+                    type="submit"
+                    size="md"
+                    className="w-full"
+                    disabled={busy || !isSupabaseConfigured}
+                  >
+                    {busy ? 'Creating account...' : 'Create Account'}
+                  </Button>
+                </form>
+              )}
+
+              {mode === 'forgot' && (
+                <form onSubmit={handleForgotPassword} className="space-y-3">
+                  <FieldLabel label="Account email">
+                    <TextInput
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                    />
+                  </FieldLabel>
+
+                  <Button
+                    type="submit"
+                    size="md"
+                    className="w-full"
+                    disabled={busy || !isSupabaseConfigured}
+                  >
+                    {busy ? 'Sending link...' : 'Send Reset Link'}
                   </Button>
 
-                  <Button variant="ghost" size="md" className="w-full" onClick={onContinueAsGuest}>
-                    Continue as Guest (No account required)
-                  </Button>
-                </div>
+                  <p className="text-center text-xs text-[#657080]">
+                    <button
+                      type="button"
+                      onClick={() => switchMode('login')}
+                      className="font-medium text-[#007D80] hover:underline"
+                    >
+                      Back to Sign In
+                    </button>
+                  </p>
+                </form>
+              )}
 
-                <p className="mt-3 text-center text-[11px] leading-relaxed text-[#657080]">
-                  Guest sessions support full live voice & camera preview with server-side rate
-                  limits; history stays only in this browser until you create an account.
-                </p>
-              </>
-            )}
-          </Card>
+              {mode === 'reset' && (
+                <form onSubmit={handleResetPassword} className="space-y-3">
+                  <FieldLabel label="New Password (8+ chars)">
+                    <div className="relative">
+                      <TextInput
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="pr-9"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-1.5 flex items-center px-1 text-[#657080] hover:text-[#172335]"
+                      >
+                        {showPassword ? (
+                          <EyeOffIcon className="h-4 w-4" />
+                        ) : (
+                          <EyeIcon className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </FieldLabel>
+
+                  <FieldLabel label="Confirm New Password">
+                    <TextInput
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                  </FieldLabel>
+
+                  <Button
+                    type="submit"
+                    size="md"
+                    className="w-full"
+                    disabled={busy || !isSupabaseConfigured}
+                  >
+                    {busy ? 'Updating...' : 'Update Password'}
+                  </Button>
+                </form>
+              )}
+
+              {(mode === 'login' || mode === 'register') && (
+                <>
+                  <div className="my-3.5 flex items-center gap-3 text-[11px] text-[#657080]">
+                    <div className="h-px flex-1 bg-[#E0DCD5]" />
+                    <span>or</span>
+                    <div className="h-px flex-1 bg-[#E0DCD5]" />
+                  </div>
+
+                  <div className="space-y-2">
+                    {isGoogleOAuthEnabled && (
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        className="w-full"
+                        disabled={busy}
+                        onClick={() => void handleGoogleLogin()}
+                      >
+                        Continue with Google
+                      </Button>
+                    )}
+
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      className="w-full"
+                      onClick={onContinueAsGuest}
+                    >
+                      Continue as Guest
+                    </Button>
+                  </div>
+
+                  <p className="mt-2.5 text-center text-[11px] text-[#657080]">
+                    Guest mode includes live voice and local camera preview; history stays on this
+                    device until you sign in.
+                  </p>
+                </>
+              )}
+            </Card>
+          </div>
         </div>
       </main>
     </div>

@@ -235,10 +235,10 @@ export function LiveRoomPage({
   };
 
   return (
-    <div ref={stageRef} className={`space-y-4 ${isFullscreen ? 'bg-[#F9F7F3] p-5 overflow-y-auto' : ''}`}>
+    <div ref={stageRef} className={`space-y-3 ${isFullscreen ? 'min-h-dvh overflow-y-auto bg-[#F9F7F3] p-4 sm:p-5' : ''}`}>
       {/* Top Call Bar */}
-      <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <Card className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge tone={conn.tone}>
             <span className={`h-2 w-2 rounded-full ${conn.dot}`} />
             {conn.label}
@@ -347,10 +347,14 @@ export function LiveRoomPage({
       )}
 
       {/* Flagship Call Stage + Transcript */}
-      <div className={`grid grid-cols-1 gap-5 ${showTranscript ? 'lg:grid-cols-12' : ''}`}>
+      <div
+        className={`grid min-h-[360px] grid-cols-1 gap-4 lg:h-[clamp(430px,calc(100dvh-10.5rem),660px)] ${
+          showTranscript ? 'lg:grid-cols-12' : ''
+        }`}
+      >
         {/* Video-call Style Tutor Stage */}
         <Card
-          className={`relative flex min-h-[470px] flex-col justify-between overflow-hidden bg-[#F3EFE8] p-5 sm:p-6 ${
+          className={`relative flex min-h-[360px] min-w-0 flex-col justify-between overflow-hidden bg-[#F3EFE8] p-3.5 sm:p-4 lg:h-full ${
             showTranscript ? 'lg:col-span-7' : ''
           }`}
         >
@@ -402,7 +406,7 @@ export function LiveRoomPage({
           </div>
 
           {/* Center Tutor Presentation (uncluttered) */}
-          <div className="relative my-4 flex flex-1 flex-col items-center justify-center">
+          <div className="relative my-2 flex min-h-0 flex-1 flex-col items-center justify-center">
             <TutorPortrait
               tutor={activeTutor}
               size="stage"
@@ -410,7 +414,7 @@ export function LiveRoomPage({
               speaking={isTutorSpeaking}
               audioLevel={snapshot.tutorLevel}
             />
-            <p className="mt-3 text-[11px] text-[#657080]">
+            <p className="mt-2.5 text-[11px] text-[#657080]">
               {isTutorSpeaking
                 ? `${activeTutor.name} is speaking`
                 : snapshot.state === 'THINKING'
@@ -461,7 +465,7 @@ export function LiveRoomPage({
 
           {/* Live Captions Bar */}
           {latestCaption && (
-            <div className="z-10 mb-3 rounded-xl border border-[#E0DCD5] bg-[#FFFFFF]/95 px-4 py-2.5 text-center shadow-xs">
+            <div className="z-10 mb-2 rounded-xl border border-[#E0DCD5] bg-[#FFFFFF]/95 px-3.5 py-2 text-center shadow-xs">
               <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-[#007D80]">
                 {latestCaption.role === 'user' ? effectiveProfile.learnerName || 'You' : activeTutor.name}
               </span>
@@ -470,7 +474,7 @@ export function LiveRoomPage({
           )}
 
           {/* Bottom Controls Dock */}
-          <div className="z-10 space-y-3 rounded-2xl border border-[#E0DCD5] bg-[#FFFFFF] p-3.5">
+          <div className="z-10 space-y-2.5 rounded-2xl border border-[#E0DCD5] bg-[#FFFFFF] p-3">
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <AudioWaveform
                 label="Your Mic"
@@ -566,10 +570,10 @@ export function LiveRoomPage({
 
         {/* Transcript & Text Input Column */}
         {showTranscript && (
-          <Card className="flex h-[540px] flex-col lg:col-span-5">
-            <div className="flex items-center justify-between border-b border-[#E0DCD5] px-5 py-3.5">
-              <div>
-                <h2 className="text-sm font-semibold text-[#172335]">Conversation Transcript</h2>
+          <Card className="flex h-[380px] min-h-0 min-w-0 flex-col lg:col-span-5 lg:h-full">
+            <div className="flex items-center justify-between gap-2 border-b border-[#E0DCD5] px-4 py-3">
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-semibold text-[#172335]">Conversation Transcript</h2>
                 <p className="text-[11px] text-[#657080]">
                   {snapshot.transcripts.length} {snapshot.transcripts.length === 1 ? 'turn' : 'turns'}
                 </p>
@@ -577,7 +581,7 @@ export function LiveRoomPage({
               <Badge tone="slate">{effectiveProfile.nativeLanguage} Help</Badge>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto bg-[#F9F7F3]/60 px-5 py-4">
+            <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-[#F9F7F3]/60 px-4 py-3">
               {snapshot.transcripts.length === 0 ? (
                 <div className="flex h-full items-center justify-center text-center text-sm text-[#657080]">
                   {isCallActive
@@ -639,7 +643,7 @@ export function LiveRoomPage({
 
       {/* Expandable Conversation, Camera & Speaker Settings */}
       {showSettingsDrawer && (
-        <Card className="space-y-4 p-5">
+        <Card className="max-h-[42dvh] space-y-3.5 overflow-y-auto p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[#172335]">
               Conversation, Camera & Audio Settings

@@ -34,9 +34,9 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const BUTTON_SIZES = {
-  sm: 'px-3 py-1.5 text-xs rounded-lg',
-  md: 'px-4 py-2.5 text-sm rounded-xl',
-  lg: 'px-6 py-3 text-sm rounded-xl',
+  sm: 'min-h-[34px] px-3 py-1.5 text-xs rounded-lg',
+  md: 'min-h-[40px] px-4 py-2 text-sm rounded-xl',
+  lg: 'min-h-[44px] px-5 py-2.5 text-sm rounded-xl',
 };
 
 export function Button({
@@ -95,14 +95,14 @@ export function SectionHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="font-editorial text-2xl font-semibold tracking-tight text-[#172335] sm:text-[28px]">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="font-editorial text-[clamp(1.35rem,2vw,1.75rem)] font-semibold tracking-tight text-[#172335]">
           {title}
         </h1>
-        {subtitle && <p className="mt-1 text-sm text-[#657080]">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-sm text-[#657080]">{subtitle}</p>}
       </div>
-      {action && <div className="flex items-center gap-2">{action}</div>}
+      {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -154,7 +154,7 @@ export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`w-full rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#172335] placeholder-[#8A94A3] transition focus:border-[#007D80] focus:outline-none focus:ring-2 focus:ring-[#007D80]/15 ${props.className ?? ''}`}
+      className={`min-h-[40px] w-full rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] px-3 py-2 text-sm text-[#172335] placeholder-[#8A94A3] transition focus:border-[#007D80] focus:outline-none focus:ring-2 focus:ring-[#007D80]/15 ${props.className ?? ''}`}
     />
   );
 }
@@ -163,7 +163,7 @@ export function SelectInput(props: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       {...props}
-      className={`w-full rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#172335] transition focus:border-[#007D80] focus:outline-none focus:ring-2 focus:ring-[#007D80]/15 ${props.className ?? ''}`}
+      className={`min-h-[40px] w-full rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] px-3 py-2 text-sm text-[#172335] transition focus:border-[#007D80] focus:outline-none focus:ring-2 focus:ring-[#007D80]/15 ${props.className ?? ''}`}
     />
   );
 }

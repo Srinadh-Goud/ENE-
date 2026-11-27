@@ -72,12 +72,12 @@ export function AppShell({
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-[#FFFFFF]">
-      <div>
-        <div className="flex items-center justify-between gap-2 border-b border-[#E0DCD5] px-3.5 py-4">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E0DCD5] px-3.5 py-3.5">
           <button
             type="button"
             onClick={() => handleSelect('landing')}
-            className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007D80]/40 rounded-lg"
+            className="rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007D80]/40"
           >
             {collapsed ? (
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#007D80] font-editorial text-sm font-semibold text-[#F9F7F3]">
@@ -102,7 +102,7 @@ export function AppShell({
           </button>
         </div>
 
-        <nav className="mt-3 space-y-1 px-2.5" aria-label="Main navigation">
+        <nav className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto px-2.5 pb-2" aria-label="Main navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = route === item.route;
@@ -177,13 +177,13 @@ export function AppShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F9F7F3] text-[#172335]">
+    <div className="flex min-h-dvh bg-[#F9F7F3] text-[#172335]">
       <aside
         className={`hidden shrink-0 border-r border-[#E0DCD5] bg-[#FFFFFF] transition-all duration-200 lg:block ${
-          collapsed ? 'w-16' : 'w-64'
+          collapsed ? 'w-16' : 'w-60'
         }`}
       >
-        <div className="sticky top-0 h-screen">{sidebarContent}</div>
+        <div className="sticky top-0 h-dvh">{sidebarContent}</div>
       </aside>
 
       {mobileOpen && (
@@ -192,20 +192,20 @@ export function AppShell({
             className="fixed inset-0 bg-[#172335]/35"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 w-72 border-r border-[#E0DCD5] bg-[#FFFFFF]">
+          <aside className="relative z-10 h-dvh w-72 max-w-[85vw] border-r border-[#E0DCD5] bg-[#FFFFFF]">
             {sidebarContent}
           </aside>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-[#E0DCD5] bg-[#FFFFFF] px-4 py-3 lg:hidden">
-          <div className="flex items-center gap-2.5">
+        <header className="flex items-center justify-between gap-2 border-b border-[#E0DCD5] bg-[#FFFFFF] px-4 py-2.5 lg:hidden">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
-              className="rounded-lg border border-[#E0DCD5] p-2 text-[#172335]"
+              className="shrink-0 rounded-lg border border-[#E0DCD5] p-2 text-[#172335]"
             >
               <MenuIcon className="h-4 w-4" />
             </button>
@@ -219,8 +219,8 @@ export function AppShell({
         </header>
 
         {authMode === 'guest' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F2D59F] bg-[#FEF8EC] px-5 py-2 text-xs text-[#94580A]">
-            <span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F2D59F] bg-[#FEF8EC] px-4 py-2 text-xs text-[#94580A] sm:px-6">
+            <span className="min-w-0">
               <strong>Guest Mode:</strong> Voice & camera preview work normally, but guest history
               is stored only in this browser and session limits apply.
             </span>
@@ -231,15 +231,15 @@ export function AppShell({
         )}
 
         {isCallActive && route !== 'live' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#BBE5CE] bg-[#ECF8F1] px-5 py-2.5 text-xs">
-            <div className="flex items-center gap-2.5">
-              <span className="h-2 w-2 rounded-full bg-[#15803D] animate-pulse" />
-              <span className="font-medium text-[#172335]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BBE5CE] bg-[#ECF8F1] px-4 py-2 text-xs sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#15803D] animate-pulse" />
+              <span className="truncate font-medium text-[#172335]">
                 Live conversation active with {activeTutorName}
               </span>
               <Badge tone="emerald">{callState}</Badge>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" onClick={() => handleSelect('live')}>
                 Return to Call
               </Button>
@@ -250,7 +250,7 @@ export function AppShell({
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
+        <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-5">
           {children}
         </main>
       </div>

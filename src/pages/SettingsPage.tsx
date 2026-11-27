@@ -98,7 +98,7 @@ export function SettingsPage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <SectionHeader
         title="Settings & Preferences"
         subtitle="Preferences save locally and apply on your next conversation without disrupting an active call."
@@ -224,9 +224,9 @@ export function SettingsPage({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card className="space-y-3 p-6">
-          <div className="flex items-center justify-between">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card className="min-w-0 space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-[#172335]">Visual Theme</h2>
             <Badge tone="cyan">Warm Ivory & Teal</Badge>
           </div>
@@ -236,10 +236,10 @@ export function SettingsPage({
           </p>
         </Card>
 
-        <Card className="space-y-4 p-6">
-          <div className="flex items-center justify-between gap-2">
+        <Card className="min-w-0 space-y-3.5 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <ShieldIcon className="h-5 w-5 text-[#007D80]" />
+              <ShieldIcon className="h-5 w-5 shrink-0 text-[#007D80]" />
               <h2 className="text-base font-semibold text-[#172335]">Account, Consent & Privacy</h2>
             </div>
             <Badge tone={authMode === 'authenticated' ? 'emerald' : 'amber'}>
@@ -249,8 +249,8 @@ export function SettingsPage({
 
           {authMode === 'authenticated' ? (
             <div className="space-y-2 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-3.5 text-xs">
-              <p className="text-[#172335]">
-                Account: <strong>{userEmail ?? 'Authenticated user'}</strong>{' '}
+              <p className="break-words text-[#172335]">
+                Account: <strong className="break-all">{userEmail ?? 'Authenticated user'}</strong>{' '}
                 <span className="text-[#657080]">
                   ({emailConfirmed ? 'Email verified' : 'Verification pending'})
                 </span>

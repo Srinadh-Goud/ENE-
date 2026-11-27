@@ -10,11 +10,11 @@ interface TutorPortraitProps {
 }
 
 const SIZE_CLASSES = {
-  sm: 'h-10 w-10',
-  md: 'h-14 w-14',
-  lg: 'h-24 w-24',
-  xl: 'h-36 w-36 sm:h-44 sm:w-44',
-  stage: 'h-52 w-52 sm:h-64 sm:w-64',
+  sm: 'h-9 w-9',
+  md: 'h-12 w-12',
+  lg: 'h-20 w-20 sm:h-24 sm:w-24',
+  xl: 'h-32 w-32 sm:h-40 sm:w-40',
+  stage: 'h-[clamp(6.5rem,18vh,11rem)] w-[clamp(6.5rem,18vh,11rem)]',
 };
 
 /**

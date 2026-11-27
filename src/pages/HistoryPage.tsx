@@ -33,7 +33,7 @@ export function HistoryPage({
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <SectionHeader
         title="Conversation History"
         subtitle="Genuine voice and text sessions recorded locally when your calls finish."

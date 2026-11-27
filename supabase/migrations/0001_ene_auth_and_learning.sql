@@ -226,3 +226,39 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
+
+-- Ensure authenticated and service_role can access tables (RLS enforces per-user isolation).
+grant usage on schema public to authenticated, service_role;
+
+grant select, insert, update, delete on table
+  public.learner_profiles,
+  public.conversation_sessions,
+  public.conversation_transcripts,
+  public.learning_goals,
+  public.vocabulary_records,
+  public.grammar_mistake_records,
+  public.session_feedback,
+  public.learning_progress
+to authenticated;
+
+grant all privileges on table
+  public.learner_profiles,
+  public.conversation_sessions,
+  public.conversation_transcripts,
+  public.learning_goals,
+  public.vocabulary_records,
+  public.grammar_mistake_records,
+  public.session_feedback,
+  public.learning_progress
+to service_role;
+
+revoke all privileges on table
+  public.learner_profiles,
+  public.conversation_sessions,
+  public.conversation_transcripts,
+  public.learning_goals,
+  public.vocabulary_records,
+  public.grammar_mistake_records,
+  public.session_feedback,
+  public.learning_progress
+from anon;

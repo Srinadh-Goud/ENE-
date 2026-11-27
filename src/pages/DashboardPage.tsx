@@ -78,12 +78,12 @@ export function DashboardPage({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <SectionHeader
         title={greetingTitle}
         subtitle={`${memory.profile.englishLevel} English · Goal: ${memory.profile.learningGoal}`}
         action={
-          <Button size="lg" onClick={onStartLiveCall}>
+          <Button size="md" onClick={onStartLiveCall}>
             <PhoneIcon className="h-4 w-4" />
             {isCallActive ? 'Return to Conversation' : 'Start Conversation'}
           </Button>
@@ -91,8 +91,8 @@ export function DashboardPage({
       />
 
       {/* Primary Conversation & Selected Tutor */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <Card className="flex flex-col justify-between p-6 lg:col-span-8">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <Card className="flex min-w-0 flex-col justify-between p-5 lg:col-span-8">
           <div className="flex flex-wrap items-center gap-5">
             <TutorPortrait tutor={tutor} size="lg" />
             <div className="min-w-0 flex-1 space-y-1.5">
@@ -134,7 +134,7 @@ export function DashboardPage({
         </Card>
 
         {/* Genuine Observations */}
-        <Card className="flex flex-col justify-between p-6 lg:col-span-4">
+        <Card className="flex min-w-0 flex-col justify-between p-5 lg:col-span-4">
           <div>
             <span className="text-xs font-medium uppercase tracking-wider text-[#657080]">
               Learning Context
@@ -170,8 +170,8 @@ export function DashboardPage({
       </div>
 
       {/* Scenarios & Recent Conversations */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card className="p-6">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card className="min-w-0 p-5">
           <h2 className="mb-4 text-base font-semibold text-[#172335]">Recommended Practice</h2>
           <div className="space-y-3">
             {recommendedScenarios.map((item) => (
@@ -198,7 +198,7 @@ export function DashboardPage({
           </div>
         </Card>
 
-        <Card className="p-6">
+        <Card className="min-w-0 p-5">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-base font-semibold text-[#172335]">Recent Conversations</h2>
             {memory.sessions.length > 0 && (

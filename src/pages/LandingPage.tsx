@@ -29,11 +29,11 @@ export function LandingPage({
   onOpenAuth,
 }: LandingPageProps) {
   return (
-    <div className="min-h-screen bg-[#F9F7F3] text-[#172335]">
-      <header className="border-b border-[#E0DCD5] bg-[#FFFFFF]/90">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-          <EneLogo size="md" showFullName />
-          <div className="flex items-center gap-2.5">
+    <div className="min-h-dvh bg-[#F9F7F3] text-[#172335]">
+      <header className="border-b border-[#E0DCD5] bg-[#FFFFFF]/95">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <EneLogo size="sm" showFullName />
+          <div className="flex flex-wrap items-center gap-2">
             {isAuthenticated ? (
               <Button variant="ghost" size="sm" onClick={onOpenDashboard}>
                 Home
@@ -51,24 +51,24 @@ export function LandingPage({
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-16 px-5 pb-16 pt-10 sm:px-8 sm:pt-14">
+      <main className="mx-auto max-w-6xl space-y-10 px-4 pb-12 pt-6 sm:px-6 sm:pt-8 lg:space-y-12">
         {/* Hero */}
-        <section className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-6">
+        <section className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+          <div className="min-w-0 space-y-4 lg:col-span-6">
             <Badge tone="cyan">
               <SparklesIcon className="h-3.5 w-3.5" />
               AI English Communication Companion
             </Badge>
 
-            <h1 className="font-editorial text-4xl font-semibold leading-[1.15] tracking-tight text-[#172335] sm:text-5xl">
+            <h1 className="font-editorial text-[clamp(2rem,3.6vw,3rem)] font-semibold leading-[1.12] tracking-tight text-[#172335]">
               Think freely.
               <span className="block text-[#007D80]">Speak confidently.</span>
             </h1>
 
-            <p className="max-w-xl text-base leading-relaxed text-[#657080]">
+            <p className="max-w-xl text-sm leading-relaxed text-[#657080] sm:text-base">
               Practice real spoken English through calm, face-to-face style conversations with an
               attentive AI tutor. Speak hands-free, use your camera naturally, type when needed, and
-              lean on your native language whenever you are searching for the right words.
+              lean on your native language whenever you need the right phrasing.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -83,29 +83,29 @@ export function LandingPage({
           </div>
 
           {/* Realistic AI Tutor Quartet */}
-          <div className="lg:col-span-6">
-            <Card className="p-6">
-              <div className="mb-4 flex items-center justify-between">
+          <div className="min-w-0 lg:col-span-6">
+            <Card className="p-4 sm:p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-[#172335]">Choose your AI tutor</h2>
                   <p className="text-xs text-[#657080]">
-                    Four distinct voices and coaching styles—clearly identified as AI companions.
+                    Four distinct voices—clearly identified as AI companions.
                   </p>
                 </div>
                 <Badge tone="emerald">Live Audio</Badge>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {TUTOR_PROFILES.map((tutor) => (
                   <div
                     key={tutor.id}
-                    className="flex items-start gap-3 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-3.5"
+                    className="flex min-w-0 items-start gap-3 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-3"
                   >
                     <TutorPortrait tutor={tutor} size="md" />
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#172335]">{tutor.name}</p>
-                      <p className="text-xs font-medium text-[#007D80]">{tutor.title}</p>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#657080]">
+                      <p className="truncate text-sm font-semibold text-[#172335]">{tutor.name}</p>
+                      <p className="truncate text-xs font-medium text-[#007D80]">{tutor.title}</p>
+                      <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-[#657080]">
                         {tutor.specialization}
                       </p>
                     </div>
