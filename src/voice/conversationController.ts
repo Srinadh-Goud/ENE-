@@ -1,0 +1,700 @@
+import { createBrowserMicCapture, queryMicPermission, type MicCapture } from '../audio/microphoneCapture.ts';
+import { createBrowserAudioPlayer, type AudioPlayer } from '../audio/pcmPlayer.ts';
+import type {
+  ConnectionStatus,
+  ControllerSnapshot,
+  ConversationState,
+  MicPermissionState,
+  RuntimeDiagnostics,
+  ServerMessage,
+  TranscriptEntry,
+} from '../types/voice.ts';
+import { appendTranscriptDelta, finalizeTurnTranscripts } from './transcriptReducer.ts';
+
+export interface WebSocketLike {
+  readyState: number;
+  onopen: ((ev?: unknown) => void) | null;
+  onmessage: ((ev: { data: string }) => void) | null;
+  onerror: ((ev?: unknown) => void) | null;
+  onclose: ((ev?: { code?: number; reason?: string }) => void) | null;
+  send: (data: string) => void;
+  close: (code?: number, reason?: string) => void;
+}
+
+export interface AudioContextLike {
+  state: AudioContextState;
+  resume: () => Promise<void>;
+  close: () => Promise<void>;
+}
+
+export interface ControllerDeps {
+  createWebSocket?: (url: string) => WebSocketLike;
+  createAudioContext?: () => AudioContextLike;
+  createMicCapture?: (ctx: AudioContextLike, callbacks: {
+    onChunk: (base64Pcm: string, rms: number) => void;
+    onLevel?: (rms: number) => void;
+    onError?: (err: Error) => void;
+  }) => MicCapture;
+  createAudioPlayer?: (ctx: AudioContextLike, callbacks: {
+    onQueueChange?: (status: 'idle' | 'playing', activeNodes: number) => void;
+    onLevel?: (rms: number) => void;
+    onDrain?: () => void;
+  }) => AudioPlayer;
+  checkMicPermission?: () => Promise<MicPermissionState>;
+  fetchHealth?: () => Promise<{
+    ok: boolean;
+    sdkVersion?: string;
+    hasApiKey?: boolean;
+    configuredModel?: string | null;
+  }>;
+  getWsUrl?: () => string;
+  connectTimeoutMs?: number;
+  greetingTimeoutMs?: number;
+  responseTimeoutMs?: number;
+  interruptedPulseMs?: number;
+}
+
+const DEFAULT_CONNECT_TIMEOUT_MS = 15000;
+const DEFAULT_GREETING_TIMEOUT_MS = 15000;
+const DEFAULT_RESPONSE_TIMEOUT_MS = 15000;
+const DEFAULT_INTERRUPTED_PULSE_MS = 400;
+
+function createInitialDiagnostics(): RuntimeDiagnostics {
+  return {
+    backendAvailable: 'unknown',
+    providerReady: false,
+    selectedModel: null,
+    sdkVersion: null,
+    sessionConnectionStatus: 'disconnected',
+    greetingRequested: false,
+    firstGreetingAudioReceived: false,
+    greetingLatencyMs: null,
+    micPermission: 'unknown',
+    audioContextState: 'uninitialized',
+    inputChunksSent: 0,
+    outputChunksReceived: 0,
+    playbackQueueStatus: 'idle',
+    playbackActiveNodes: 0,
+    conversationState: 'IDLE',
+    lastProviderEvent: null,
+    lastSanitizedError: null,
+    lastResponseLatencyMs: null,
+    micMuted: false,
+    sessionId: null,
+  };
+}
+
+function defaultWsUrl(): string {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws/live`;
+}
+
+async function defaultFetchHealth() {
+  const res = await fetch('/api/health');
+  if (!res.ok) {
+    throw new Error(`Health check failed with status ${res.status}`);
+  }
+  return (await res.json()) as {
+    ok: boolean;
+    sdkVersion?: string;
+    hasApiKey?: boolean;
+    configuredModel?: string | null;
+  };
+}
+
+/**
+ * Single authoritative lifecycle controller for ENE 2.0 Phase B voice calls.
+ * Uses epoch guards to prevent stale async callbacks or StrictMode double calls
+ * from mutating an ended or newer session.
+ */
+export class ConversationController {
+  private deps: ControllerDeps;
+  private listeners = new Set<(snapshot: ControllerSnapshot) => void>();
+
+  private epoch = 0;
+  private state: ConversationState = 'IDLE';
+  private connectionStatus: ConnectionStatus = 'disconnected';
+  private transcripts: TranscriptEntry[] = [];
+  private diagnostics: RuntimeDiagnostics = createInitialDiagnostics();
+  private micLevel = 0;
+  private tutorLevel = 0;
+  private callStartedAt: number | null = null;
+
+  private ws: WebSocketLike | null = null;
+  private audioContext: AudioContextLike | null = null;
+  private mic: MicCapture | null = null;
+  private player: AudioPlayer | null = null;
+
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
+  private greetingTimer: ReturnType<typeof setTimeout> | null = null;
+  private responseTimer: ReturnType<typeof setTimeout> | null = null;
+  private interruptedTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private greetingRequestedAt: number | null = null;
+  private userSpeechAt: number | null = null;
+  private pendingTurnComplete = false;
+  private activeTurnId = 1;
+  private micMuted = false;
+
+  constructor(deps: ControllerDeps = {}) {
+    this.deps = deps;
+  }
+
+  subscribe(listener: (snapshot: ControllerSnapshot) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.getSnapshot());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  getSnapshot(): ControllerSnapshot {
+    return {
+      state: this.state,
+      connectionStatus: this.connectionStatus,
+      transcripts: this.transcripts,
+      diagnostics: { ...this.diagnostics },
+      micLevel: this.micLevel,
+      tutorLevel: this.tutorLevel,
+      callStartedAt: this.callStartedAt,
+    };
+  }
+
+  private emit() {
+    const snap = this.getSnapshot();
+    for (const listener of this.listeners) {
+      listener(snap);
+    }
+  }
+
+  private setState(nextState: ConversationState) {
+    this.state = nextState;
+    this.diagnostics.conversationState = nextState;
+    this.emit();
+  }
+
+  private clearTimers() {
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+    if (this.greetingTimer) {
+      clearTimeout(this.greetingTimer);
+      this.greetingTimer = null;
+    }
+    if (this.responseTimer) {
+      clearTimeout(this.responseTimer);
+      this.responseTimer = null;
+    }
+    if (this.interruptedTimer) {
+      clearTimeout(this.interruptedTimer);
+      this.interruptedTimer = null;
+    }
+  }
+
+  private cleanupResources() {
+    this.clearTimers();
+
+    if (this.mic) {
+      this.mic.stop();
+      this.mic = null;
+    }
+    if (this.player) {
+      this.player.dispose();
+      this.player = null;
+    }
+    if (this.ws) {
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
+      this.ws.onerror = null;
+      this.ws.onclose = null;
+      try {
+        if (this.ws.readyState === 0 || this.ws.readyState === 1) {
+          this.ws.send(JSON.stringify({ type: 'stop' }));
+          this.ws.close(1000, 'call_ended');
+        }
+      } catch {
+        // Ignore WS close errors during teardown
+      }
+      this.ws = null;
+    }
+    if (this.audioContext) {
+      const ctx = this.audioContext;
+      this.audioContext = null;
+      void ctx.close().catch(() => undefined);
+    }
+
+    this.micLevel = 0;
+    this.tutorLevel = 0;
+    this.diagnostics.audioContextState = this.audioContext ? 'running' : 'closed';
+    this.diagnostics.playbackQueueStatus = 'idle';
+    this.diagnostics.playbackActiveNodes = 0;
+  }
+
+  async refreshHealth(): Promise<void> {
+    const fetchHealth = this.deps.fetchHealth ?? defaultFetchHealth;
+    const checkMic = this.deps.checkMicPermission ?? queryMicPermission;
+
+    const [healthResult, micPerm] = await Promise.all([
+      fetchHealth().catch(() => null),
+      checkMic().catch(() => 'unknown' as MicPermissionState),
+    ]);
+
+    this.diagnostics.micPermission = micPerm;
+    if (healthResult && healthResult.ok) {
+      this.diagnostics.backendAvailable = 'reachable';
+      this.diagnostics.sdkVersion = healthResult.sdkVersion ?? this.diagnostics.sdkVersion;
+      if (healthResult.configuredModel && !this.diagnostics.selectedModel) {
+        this.diagnostics.selectedModel = healthResult.configuredModel;
+      }
+      if (!healthResult.hasApiKey) {
+        this.diagnostics.lastSanitizedError = 'Backend reports GEMINI_API_KEY is missing in .env.';
+      }
+    } else {
+      this.diagnostics.backendAvailable = 'unreachable';
+    }
+    this.emit();
+  }
+
+  async startCall(): Promise<void> {
+    // Prevent duplicate sessions while a call is already starting or active.
+    if (
+      this.state === 'CONNECTING' ||
+      this.state === 'READY' ||
+      this.state === 'GREETING' ||
+      this.state === 'LISTENING' ||
+      this.state === 'THINKING' ||
+      this.state === 'SPEAKING' ||
+      this.state === 'INTERRUPTED'
+    ) {
+      return;
+    }
+
+    this.cleanupResources();
+    this.epoch += 1;
+    const myEpoch = this.epoch;
+
+    this.transcripts = [];
+    this.micMuted = false;
+    this.greetingRequestedAt = null;
+    this.userSpeechAt = null;
+    this.pendingTurnComplete = false;
+    this.activeTurnId = 1;
+    this.callStartedAt = Date.now();
+    this.connectionStatus = 'connecting';
+    this.diagnostics = {
+      ...createInitialDiagnostics(),
+      backendAvailable: this.diagnostics.backendAvailable,
+      sdkVersion: this.diagnostics.sdkVersion,
+      micPermission: this.diagnostics.micPermission,
+      sessionConnectionStatus: 'connecting',
+      conversationState: 'CONNECTING',
+    };
+    this.setState('CONNECTING');
+
+    // Step 1: Synchronously initialize and resume AudioContext inside user gesture.
+    try {
+      const ctx = this.deps.createAudioContext
+        ? this.deps.createAudioContext()
+        : (new AudioContext() as unknown as AudioContextLike);
+      this.audioContext = ctx;
+      this.diagnostics.audioContextState = ctx.state;
+      await ctx.resume();
+      if (myEpoch !== this.epoch) return;
+      this.diagnostics.audioContextState = ctx.state;
+    } catch (err) {
+      if (myEpoch !== this.epoch) return;
+      this.failSession(
+        `Audio playback could not be initialized: ${err instanceof Error ? err.message : String(err)}`
+      );
+      return;
+    }
+
+    // Step 2: Create audio player and initialize microphone capture (verifies permission upfront).
+    const ctx = this.audioContext!;
+    this.player = this.deps.createAudioPlayer
+      ? this.deps.createAudioPlayer(ctx, {
+          onQueueChange: (status, activeNodes) => {
+            if (myEpoch !== this.epoch) return;
+            this.diagnostics.playbackQueueStatus = status;
+            this.diagnostics.playbackActiveNodes = activeNodes;
+            this.emit();
+          },
+          onLevel: (rms) => {
+            if (myEpoch !== this.epoch) return;
+            this.tutorLevel = rms;
+            this.emit();
+          },
+          onDrain: () => {
+            if (myEpoch !== this.epoch) return;
+            this.handlePlaybackDrained();
+          },
+        })
+      : createBrowserAudioPlayer(ctx as unknown as AudioContext, {
+          onQueueChange: (status, activeNodes) => {
+            if (myEpoch !== this.epoch) return;
+            this.diagnostics.playbackQueueStatus = status;
+            this.diagnostics.playbackActiveNodes = activeNodes;
+            this.emit();
+          },
+          onLevel: (rms) => {
+            if (myEpoch !== this.epoch) return;
+            this.tutorLevel = rms;
+            this.emit();
+          },
+          onDrain: () => {
+            if (myEpoch !== this.epoch) return;
+            this.handlePlaybackDrained();
+          },
+        });
+
+    this.mic = this.deps.createMicCapture
+      ? this.deps.createMicCapture(ctx, {
+          onChunk: (base64Pcm) => this.handleMicChunk(myEpoch, base64Pcm),
+          onLevel: (rms) => {
+            if (myEpoch !== this.epoch) return;
+            this.micLevel = rms;
+            this.emit();
+          },
+          onError: (err) => {
+            if (myEpoch !== this.epoch) return;
+            this.failSession(err.message);
+          },
+        })
+      : createBrowserMicCapture(ctx as unknown as AudioContext, {
+          onChunk: (base64Pcm) => this.handleMicChunk(myEpoch, base64Pcm),
+          onLevel: (rms) => {
+            if (myEpoch !== this.epoch) return;
+            this.micLevel = rms;
+            this.emit();
+          },
+          onError: (err) => {
+            if (myEpoch !== this.epoch) return;
+            this.failSession(err.message);
+          },
+        });
+
+    try {
+      await this.mic.start();
+      if (myEpoch !== this.epoch) return;
+      this.diagnostics.micPermission = 'granted';
+      this.mic.setMuted(this.micMuted);
+      this.emit();
+    } catch (err) {
+      if (myEpoch !== this.epoch) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('denied')) {
+        this.diagnostics.micPermission = 'denied';
+      }
+      this.failSession(msg);
+      return;
+    }
+
+    // Step 3: Connect browser WebSocket to Node.js backend relay with bounded deadline.
+    const connectTimeoutMs = this.deps.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+    this.connectTimer = setTimeout(() => {
+      if (myEpoch !== this.epoch) return;
+      if (this.state === 'CONNECTING') {
+        this.failSession(
+          'Timed out connecting to the backend and AI Live session. Verify the backend is running and network is available.'
+        );
+      }
+    }, connectTimeoutMs);
+
+    const wsUrl = (this.deps.getWsUrl ?? defaultWsUrl)();
+    let ws: WebSocketLike;
+    try {
+      ws = this.deps.createWebSocket
+        ? this.deps.createWebSocket(wsUrl)
+        : (new WebSocket(wsUrl) as unknown as WebSocketLike);
+      this.ws = ws;
+    } catch (err) {
+      if (myEpoch !== this.epoch) return;
+      this.failSession(`Unable to open WebSocket connection: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+
+    ws.onopen = () => {
+      if (myEpoch !== this.epoch) return;
+      this.diagnostics.backendAvailable = 'reachable';
+      ws.send(JSON.stringify({ type: 'start' }));
+      this.emit();
+    };
+
+    ws.onmessage = (event) => {
+      if (myEpoch !== this.epoch) return;
+      let msg: ServerMessage;
+      try {
+        msg = JSON.parse(event.data) as ServerMessage;
+      } catch {
+        return;
+      }
+      this.handleServerMessage(myEpoch, msg);
+    };
+
+    ws.onerror = () => {
+      if (myEpoch !== this.epoch) return;
+      this.diagnostics.backendAvailable = 'unreachable';
+      this.failSession('Backend WebSocket connection failed. Ensure the ENE server is running.');
+    };
+
+    ws.onclose = (ev) => {
+      if (myEpoch !== this.epoch) return;
+      if (this.state === 'ENDED' || this.state === 'IDLE' || this.state === 'ERROR') {
+        return;
+      }
+      const detail = ev?.reason ? ` (${ev.reason})` : '';
+      this.failSession(`Connection closed unexpectedly${detail}.`);
+    };
+  }
+
+  private handleMicChunk(myEpoch: number, base64Pcm: string) {
+    if (myEpoch !== this.epoch) return;
+    if (this.micMuted || !this.ws || this.ws.readyState !== 1) return;
+    if (!this.diagnostics.providerReady) return;
+    if (
+      this.state !== 'READY' &&
+      this.state !== 'GREETING' &&
+      this.state !== 'LISTENING' &&
+      this.state !== 'THINKING' &&
+      this.state !== 'SPEAKING' &&
+      this.state !== 'INTERRUPTED'
+    ) {
+      return;
+    }
+
+    this.ws.send(
+      JSON.stringify({
+        type: 'audio',
+        data: base64Pcm,
+        mimeType: 'audio/pcm;rate=16000',
+      })
+    );
+    this.diagnostics.inputChunksSent += 1;
+    // Throttle high-frequency UI updates cleanly? Actually 31fps chunk count update is light, emit directly.
+    this.emit();
+  }
+
+  private handleServerMessage(myEpoch: number, msg: ServerMessage) {
+    if (myEpoch !== this.epoch) return;
+
+    switch (msg.type) {
+      case 'session_info': {
+        this.diagnostics.sessionId = msg.sessionId;
+        this.diagnostics.selectedModel = msg.model;
+        this.diagnostics.sdkVersion = msg.sdkVersion;
+        this.emit();
+        break;
+      }
+
+      case 'provider_event': {
+        this.diagnostics.lastProviderEvent = `${msg.event} @ ${new Date(msg.timestamp).toLocaleTimeString()}`;
+        this.emit();
+        break;
+      }
+
+      case 'provider_ready': {
+        if (this.connectTimer) {
+          clearTimeout(this.connectTimer);
+          this.connectTimer = null;
+        }
+        this.connectionStatus = 'connected';
+        this.diagnostics.sessionConnectionStatus = 'connected';
+        this.diagnostics.providerReady = true;
+        this.diagnostics.selectedModel = msg.model;
+        this.mic?.setTransmitting(true);
+        this.setState('READY');
+        break;
+      }
+
+      case 'greeting_requested': {
+        if (this.diagnostics.greetingRequested) return;
+        this.diagnostics.greetingRequested = true;
+        this.greetingRequestedAt = Date.now();
+        const greetingTimeoutMs = this.deps.greetingTimeoutMs ?? DEFAULT_GREETING_TIMEOUT_MS;
+        this.greetingTimer = setTimeout(() => {
+          if (myEpoch !== this.epoch) return;
+          if (!this.diagnostics.firstGreetingAudioReceived && this.state === 'GREETING') {
+            this.failSession('Timed out waiting for the tutor greeting audio.');
+          }
+        }, greetingTimeoutMs);
+        this.setState('GREETING');
+        break;
+      }
+
+      case 'audio': {
+        if (this.greetingTimer) {
+          clearTimeout(this.greetingTimer);
+          this.greetingTimer = null;
+        }
+        if (this.responseTimer) {
+          clearTimeout(this.responseTimer);
+          this.responseTimer = null;
+        }
+        if (this.interruptedTimer) {
+          clearTimeout(this.interruptedTimer);
+          this.interruptedTimer = null;
+        }
+
+        if (!this.diagnostics.firstGreetingAudioReceived) {
+          this.diagnostics.firstGreetingAudioReceived = true;
+          if (this.greetingRequestedAt !== null) {
+            this.diagnostics.greetingLatencyMs = Date.now() - this.greetingRequestedAt;
+          }
+        } else if (this.userSpeechAt !== null) {
+          this.diagnostics.lastResponseLatencyMs = Date.now() - this.userSpeechAt;
+          this.userSpeechAt = null;
+        }
+
+        this.activeTurnId = msg.turnId;
+        this.pendingTurnComplete = false;
+        this.diagnostics.outputChunksReceived += 1;
+        this.player?.enqueue(msg.data, msg.sampleRate);
+        if (this.state !== 'SPEAKING') {
+          this.setState('SPEAKING');
+        } else {
+          this.emit();
+        }
+        break;
+      }
+
+      case 'transcript': {
+        this.transcripts = appendTranscriptDelta(this.transcripts, {
+          role: msg.role,
+          delta: msg.delta,
+          finished: msg.finished,
+          turnId: msg.turnId,
+          timestamp: Date.now(),
+        });
+
+        if (msg.role === 'user') {
+          this.userSpeechAt = Date.now();
+          if (msg.finished && this.state === 'LISTENING') {
+            this.enterThinking(myEpoch);
+            return;
+          }
+        }
+        this.emit();
+        break;
+      }
+
+      case 'interrupted': {
+        if (this.responseTimer) {
+          clearTimeout(this.responseTimer);
+          this.responseTimer = null;
+        }
+        this.pendingTurnComplete = false;
+        this.player?.interrupt();
+        this.transcripts = finalizeTurnTranscripts(this.transcripts, msg.turnId, { interrupted: true });
+        this.setState('INTERRUPTED');
+
+        const pulseMs = this.deps.interruptedPulseMs ?? DEFAULT_INTERRUPTED_PULSE_MS;
+        this.interruptedTimer = setTimeout(() => {
+          if (myEpoch !== this.epoch) return;
+          if (this.state === 'INTERRUPTED') {
+            this.setState('LISTENING');
+          }
+        }, pulseMs);
+        break;
+      }
+
+      case 'turn_complete': {
+        if (this.responseTimer) {
+          clearTimeout(this.responseTimer);
+          this.responseTimer = null;
+        }
+        this.transcripts = finalizeTurnTranscripts(this.transcripts, msg.turnId);
+        this.pendingTurnComplete = true;
+
+        const queueStatus = this.player?.getStatus();
+        if (!queueStatus || queueStatus.activeNodes === 0) {
+          this.pendingTurnComplete = false;
+          if (this.state === 'SPEAKING' || this.state === 'GREETING' || this.state === 'THINKING' || this.state === 'READY') {
+            this.setState('LISTENING');
+          } else {
+            this.emit();
+          }
+        } else {
+          this.emit();
+        }
+        break;
+      }
+
+      case 'error': {
+        this.failSession(msg.message);
+        break;
+      }
+    }
+  }
+
+  private enterThinking(myEpoch: number) {
+    if (this.responseTimer) {
+      clearTimeout(this.responseTimer);
+    }
+    const responseTimeoutMs = this.deps.responseTimeoutMs ?? DEFAULT_RESPONSE_TIMEOUT_MS;
+    this.responseTimer = setTimeout(() => {
+      if (myEpoch !== this.epoch) return;
+      if (this.state === 'THINKING') {
+        this.failSession('Tutor response timed out after user speech.');
+      }
+    }, responseTimeoutMs);
+    this.setState('THINKING');
+  }
+
+  private handlePlaybackDrained() {
+    if (this.pendingTurnComplete && this.state === 'SPEAKING') {
+      this.pendingTurnComplete = false;
+      this.setState('LISTENING');
+    }
+  }
+
+  private failSession(sanitizedMessage: string) {
+    if (this.state === 'ENDED' || this.state === 'IDLE') return;
+    this.epoch += 1;
+    this.cleanupResources();
+    this.connectionStatus = 'error';
+    this.diagnostics.sessionConnectionStatus = 'error';
+    this.diagnostics.providerReady = false;
+    this.diagnostics.lastSanitizedError = sanitizedMessage;
+    this.setState('ERROR');
+  }
+
+  toggleMute(): boolean {
+    this.micMuted = !this.micMuted;
+    this.diagnostics.micMuted = this.micMuted;
+    this.mic?.setMuted(this.micMuted);
+    if (this.micMuted) {
+      this.micLevel = 0;
+    }
+    this.emit();
+    return this.micMuted;
+  }
+
+  endCall(): void {
+    if (this.state === 'IDLE' || this.state === 'ENDED') return;
+    this.epoch += 1;
+    this.transcripts = finalizeTurnTranscripts(this.transcripts, this.activeTurnId);
+    this.cleanupResources();
+    this.connectionStatus = 'disconnected';
+    this.diagnostics.sessionConnectionStatus = 'disconnected';
+    this.diagnostics.providerReady = false;
+    this.setState('ENDED');
+  }
+
+  buildDiagnosticReport(): string {
+    const safeReport = {
+      generatedAt: new Date().toISOString(),
+      diagnostics: {
+        ...this.diagnostics,
+      },
+      transcriptTurnCount: this.transcripts.length,
+    };
+    return JSON.stringify(safeReport, null, 2);
+  }
+
+  dispose(): void {
+    this.epoch += 1;
+    this.cleanupResources();
+    this.listeners.clear();
+  }
+}

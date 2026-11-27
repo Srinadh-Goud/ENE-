@@ -1,0 +1,455 @@
+import crypto from 'node:crypto';
+import { Modality } from '@google/genai';
+import {
+  DEFAULT_OUTPUT_SAMPLE_RATE,
+  createGenAIClient,
+  discoverLiveModels,
+  parsePcmSampleRate,
+  sanitizeErrorMessage,
+} from './liveProbe.mjs';
+import { classifyProviderError } from './errorClassifier.mjs';
+
+export const PHASE_B_SYSTEM_INSTRUCTION = [
+  'You are ENE, a warm, intelligent AI English communication companion.',
+  'Speak naturally and respond directly to what the learner says.',
+  'Keep responses conversational and reasonably short.',
+  'Remember the ongoing conversation.',
+  'Do not force a question after every response.',
+  'Allow natural pauses and topic changes.',
+  'Help the learner communicate comfortably in English.',
+  'When speech is unclear, ask for clarification rather than guessing.',
+  'Identify yourself honestly as an AI tutor.',
+].join(' ');
+
+export const GREETING_PROMPT =
+  'The learner just joined the voice call. Greet them warmly and naturally in one or two short sentences so they feel comfortable starting an English conversation.';
+
+const SETUP_TIMEOUT_MS = 15000;
+const GREETING_TIMEOUT_MS = 15000;
+const MODEL_CACHE_TTL_MS = 5 * 60 * 1000;
+
+let cachedModelSelection = null;
+
+/**
+ * Resolve the verified Live native-audio model using Phase A discovery, caching
+ * briefly to avoid excessive models.list calls on consecutive calls.
+ */
+export async function resolveVerifiedLiveModel({ apiKey, apiVersion = null, configuredModel = null }) {
+  const now = Date.now();
+  if (
+    cachedModelSelection &&
+    cachedModelSelection.configuredModel === configuredModel &&
+    now - cachedModelSelection.resolvedAt < MODEL_CACHE_TTL_MS
+  ) {
+    return cachedModelSelection.model;
+  }
+
+  const discovery = await discoverLiveModels({
+    apiKey,
+    apiVersion,
+    preferredModel: configuredModel,
+  });
+
+  if (!discovery.candidates || discovery.candidates.length === 0) {
+    throw new Error('No Live-capable (bidiGenerateContent) model is accessible with the configured GEMINI_API_KEY.');
+  }
+
+  const selected = discovery.candidates[0].id;
+  cachedModelSelection = {
+    configuredModel,
+    model: selected,
+    resolvedAt: now,
+  };
+  return selected;
+}
+
+export function clearResolvedModelCache() {
+  cachedModelSelection = null;
+}
+
+/**
+ * Bridges one browser WebSocket client to one official Gemini Live SDK session.
+ * Guarantees at most one greeting per session and strict cleanup on close/stop.
+ */
+export class LiveSessionBridge {
+  constructor({
+    ws,
+    apiKey,
+    apiVersion = null,
+    configuredModel = null,
+    sdkVersion = '1.52.0',
+    connectLive = null,
+    resolveModel = resolveVerifiedLiveModel,
+  }) {
+    this.ws = ws;
+    this.apiKey = apiKey;
+    this.apiVersion = apiVersion;
+    this.configuredModel = configuredModel;
+    this.sdkVersion = sdkVersion;
+    this.connectLive = connectLive;
+    this.resolveModel = resolveModel;
+
+    this.sessionId = crypto.randomUUID();
+    this.session = null;
+    this.model = null;
+    this.closed = false;
+    this.started = false;
+    this.setupComplete = false;
+    this.greetingSent = false;
+    this.greetingAudioReceived = false;
+    this.turnId = 1;
+    this.turnHasAudio = false;
+    this.outputSampleRate = DEFAULT_OUTPUT_SAMPLE_RATE;
+
+    this.startedAt = null;
+    this.greetingRequestedAt = null;
+    this.setupTimer = null;
+    this.greetingTimer = null;
+  }
+
+  sendJson(payload) {
+    if (this.closed || !this.ws || this.ws.readyState !== 1) {
+      return;
+    }
+    this.ws.send(JSON.stringify(payload));
+  }
+
+  emitProviderEvent(event) {
+    this.sendJson({
+      type: 'provider_event',
+      event,
+      timestamp: Date.now(),
+    });
+  }
+
+  clearTimers() {
+    if (this.setupTimer) {
+      clearTimeout(this.setupTimer);
+      this.setupTimer = null;
+    }
+    if (this.greetingTimer) {
+      clearTimeout(this.greetingTimer);
+      this.greetingTimer = null;
+    }
+  }
+
+  fail(err, explicitCode = null) {
+    if (this.closed) return;
+    const classified = classifyProviderError(err);
+    const code = explicitCode || classified.code;
+    this.sendJson({
+      type: 'error',
+      code,
+      message: classified.message,
+      retryable: classified.retryable,
+    });
+    this.close('error');
+  }
+
+  async start() {
+    if (this.closed || this.started) return;
+    this.started = true;
+    this.startedAt = Date.now();
+
+    if (!this.apiKey) {
+      this.fail(new Error('GEMINI_API_KEY is missing.'), 'MISSING_API_KEY');
+      return;
+    }
+
+    try {
+      this.model = await this.resolveModel({
+        apiKey: this.apiKey,
+        apiVersion: this.apiVersion,
+        configuredModel: this.configuredModel,
+      });
+    } catch (err) {
+      this.fail(err);
+      return;
+    }
+
+    if (this.closed) return;
+
+    this.sendJson({
+      type: 'session_info',
+      sessionId: this.sessionId,
+      model: this.model,
+      sdkVersion: this.sdkVersion,
+    });
+
+    this.setupTimer = setTimeout(() => {
+      if (!this.setupComplete && !this.closed) {
+        this.fail(
+          new Error(`Timed out after ${SETUP_TIMEOUT_MS}ms waiting for Gemini Live setupComplete.`),
+          'SETUP_TIMEOUT'
+        );
+      }
+    }, SETUP_TIMEOUT_MS);
+
+    const callbacks = {
+      onopen: () => {
+        if (this.closed) return;
+        this.emitProviderEvent('websocket_open');
+      },
+      onmessage: (message) => {
+        if (this.closed) return;
+        this.handleProviderMessage(message);
+      },
+      onerror: (errEvent) => {
+        if (this.closed) return;
+        this.emitProviderEvent('provider_error');
+        const msg = errEvent?.message || errEvent?.error?.message || 'Gemini Live WebSocket error';
+        this.fail(new Error(msg));
+      },
+      onclose: (closeEvent) => {
+        if (this.closed) return;
+        this.emitProviderEvent('provider_close');
+        const code = closeEvent?.code ?? 'unknown';
+        const reason = closeEvent?.reason ? `: ${sanitizeErrorMessage(closeEvent.reason)}` : '';
+        this.sendJson({
+          type: 'error',
+          code: 'PROVIDER_CLOSED',
+          message: `Gemini Live session closed unexpectedly (code ${code}${reason}).`,
+          retryable: true,
+        });
+        this.close('provider_closed');
+      },
+    };
+
+    try {
+      const config = {
+        responseModalities: [Modality.AUDIO],
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        systemInstruction: PHASE_B_SYSTEM_INSTRUCTION,
+      };
+
+      const session = this.connectLive
+        ? await this.connectLive({ model: this.model, config, callbacks })
+        : await createGenAIClient(this.apiKey, this.apiVersion).live.connect({
+            model: this.model,
+            config,
+            callbacks,
+          });
+
+      if (this.closed) {
+        try {
+          session?.close();
+        } catch {
+          // Ignore close errors for already-aborted sessions
+        }
+        return;
+      }
+
+      this.session = session;
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  handleProviderMessage(message) {
+    if (message.setupComplete && !this.setupComplete) {
+      this.setupComplete = true;
+      if (this.setupTimer) {
+        clearTimeout(this.setupTimer);
+        this.setupTimer = null;
+      }
+      this.emitProviderEvent('setupComplete');
+      this.sendJson({
+        type: 'provider_ready',
+        model: this.model,
+        setupLatencyMs: this.startedAt ? Date.now() - this.startedAt : null,
+      });
+      this.triggerGreetingOnce();
+      return;
+    }
+
+    if (message.goAway) {
+      this.emitProviderEvent(`goAway:${message.goAway.timeLeft || 'soon'}`);
+    }
+
+    const sc = message.serverContent;
+    if (!sc) return;
+
+    if (sc.interrupted) {
+      this.emitProviderEvent('interrupted');
+      this.sendJson({
+        type: 'interrupted',
+        turnId: this.turnId,
+      });
+      this.turnId += 1;
+      this.turnHasAudio = false;
+    }
+
+    if (sc.inputTranscription?.text !== undefined || sc.inputTranscription?.finished) {
+      this.emitProviderEvent('inputTranscription');
+      this.sendJson({
+        type: 'transcript',
+        role: 'user',
+        delta: sc.inputTranscription.text || '',
+        finished: Boolean(sc.inputTranscription.finished),
+        turnId: this.turnId,
+      });
+    }
+
+    if (sc.outputTranscription?.text !== undefined || sc.outputTranscription?.finished) {
+      this.emitProviderEvent('outputTranscription');
+      this.sendJson({
+        type: 'transcript',
+        role: 'tutor',
+        delta: sc.outputTranscription.text || '',
+        finished: Boolean(sc.outputTranscription.finished),
+        turnId: this.turnId,
+      });
+    }
+
+    const parts = sc.modelTurn?.parts || [];
+    for (const part of parts) {
+      // Never forward internal reasoning (part.thought === true) as spoken text.
+      if (part.inlineData?.data && String(part.inlineData.mimeType || '').startsWith('audio/')) {
+        this.outputSampleRate = parsePcmSampleRate(part.inlineData.mimeType, this.outputSampleRate);
+        this.turnHasAudio = true;
+
+        if (!this.greetingAudioReceived) {
+          this.greetingAudioReceived = true;
+          if (this.greetingTimer) {
+            clearTimeout(this.greetingTimer);
+            this.greetingTimer = null;
+          }
+          this.emitProviderEvent('firstGreetingAudio');
+        } else {
+          this.emitProviderEvent('audioChunk');
+        }
+
+        this.sendJson({
+          type: 'audio',
+          data: part.inlineData.data,
+          sampleRate: this.outputSampleRate,
+          turnId: this.turnId,
+        });
+      }
+    }
+
+    if (sc.turnComplete || sc.generationComplete) {
+      this.emitProviderEvent(sc.turnComplete ? 'turnComplete' : 'generationComplete');
+      const currentTurnId = this.turnId;
+      const hadAudio = this.turnHasAudio;
+      if (sc.turnComplete) {
+        this.turnId += 1;
+        this.turnHasAudio = false;
+      }
+      this.sendJson({
+        type: 'turn_complete',
+        turnId: currentTurnId,
+        hadAudio,
+        generationComplete: Boolean(sc.generationComplete),
+        waitingForInput: Boolean(sc.waitingForInput),
+      });
+    }
+  }
+
+  triggerGreetingOnce() {
+    if (this.closed || !this.setupComplete || !this.session || this.greetingSent) {
+      return;
+    }
+    this.greetingSent = true;
+    this.greetingRequestedAt = Date.now();
+    this.sendJson({
+      type: 'greeting_requested',
+      timestamp: this.greetingRequestedAt,
+    });
+
+    this.greetingTimer = setTimeout(() => {
+      if (!this.greetingAudioReceived && !this.closed) {
+        this.fail(
+          new Error(`Timed out after ${GREETING_TIMEOUT_MS}ms waiting for initial tutor greeting audio.`),
+          'GREETING_TIMEOUT'
+        );
+      }
+    }, GREETING_TIMEOUT_MS);
+
+    try {
+      this.session.sendClientContent({
+        turns: [
+          {
+            role: 'user',
+            parts: [{ text: GREETING_PROMPT }],
+          },
+        ],
+        turnComplete: true,
+      });
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  handleClientMessage(raw) {
+    if (this.closed) return;
+
+    let msg;
+    try {
+      msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8'));
+    } catch {
+      this.sendJson({
+        type: 'error',
+        code: 'INVALID_CLIENT_MESSAGE',
+        message: 'Invalid JSON payload sent to backend.',
+        retryable: false,
+      });
+      return;
+    }
+
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'start') {
+      void this.start();
+      return;
+    }
+
+    if (msg.type === 'audio') {
+      if (!this.setupComplete || !this.session) return;
+      if (typeof msg.data !== 'string' || msg.data.length === 0) return;
+      const mimeType =
+        typeof msg.mimeType === 'string' && msg.mimeType.startsWith('audio/pcm')
+          ? msg.mimeType
+          : 'audio/pcm;rate=16000';
+      try {
+        this.session.sendRealtimeInput({
+          audio: {
+            data: msg.data,
+            mimeType,
+          },
+        });
+      } catch (err) {
+        this.fail(err);
+      }
+      return;
+    }
+
+    if (msg.type === 'stop') {
+      this.close('client_stop');
+    }
+  }
+
+  close(reason = 'normal') {
+    if (this.closed) return;
+    this.closed = true;
+    this.clearTimers();
+
+    if (this.session) {
+      try {
+        this.session.close();
+      } catch {
+        // Ignore close errors during teardown
+      }
+      this.session = null;
+    }
+
+    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) {
+      try {
+        this.ws.close(1000, reason);
+      } catch {
+        // Ignore WS close errors
+      }
+    }
+  }
+}
