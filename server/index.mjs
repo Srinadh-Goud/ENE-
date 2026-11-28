@@ -12,6 +12,7 @@ import {
 import { PROJECT_ROOT, loadEnvironment, sanitizeErrorMessage } from './provider/liveProbe.mjs';
 import { LiveSessionBridge } from './provider/liveSessionBridge.mjs';
 import { EducationalAnalysisService } from './education/educationalAnalyzer.mjs';
+import { LearningPracticeService } from './education/learningPracticeService.mjs';
 
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
@@ -92,6 +93,7 @@ export async function createAppServer({
   port = null,
   authHelper = null,
   educationalAnalyzer = null,
+  learningPracticeService = null,
 } = {}) {
   const env = loadEnvironment();
   const listenPort = port ?? env.port;
@@ -99,6 +101,8 @@ export async function createAppServer({
   const activeBridges = new Set();
   const auth = authHelper ?? createSupabaseAuthHelper();
   const analyzer = educationalAnalyzer ?? new EducationalAnalysisService({ apiKey: env.apiKey, apiVersion: env.apiVersion });
+  const practiceService =
+    learningPracticeService ?? new LearningPracticeService({ apiKey: env.apiKey, apiVersion: env.apiVersion });
 
   const guestLimiter = new SlidingWindowRateLimiter({
     maxRequests: auth.env.guestMaxSessionsPerHour,
@@ -266,6 +270,78 @@ export async function createAppServer({
         }
 
         sendJson(res, 200, { feedback, feedbackPersisted });
+        return;
+      }
+
+      if (urlPath === '/api/learning/exercises/generate' && method === 'POST') {
+        const bearer = extractBearerToken(req.headers.authorization);
+        const body = await readJsonBody(req);
+        const clientIp =
+          req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+          req.socket.remoteAddress ||
+          'local';
+        if (bearer) {
+          const { user } = await auth.verifyToken(bearer);
+          const rate = userAnalysisLimiter.checkAndConsume(user.id);
+          if (!rate.allowed) {
+            throw new AuthError(429, 'RATE_LIMITED', `Rate limit reached. Try again in ${rate.retryAfterSeconds}s.`);
+          }
+        } else {
+          const rate = guestAnalysisLimiter.checkAndConsume(clientIp);
+          if (!rate.allowed) {
+            throw new AuthError(429, 'GUEST_RATE_LIMITED', 'Guest practice generation limit reached. Try again shortly.');
+          }
+        }
+        const generated = await practiceService.generatePersonalizedExercises(body || {});
+        sendJson(res, 200, generated);
+        return;
+      }
+
+      if (urlPath === '/api/learning/exercises/evaluate' && method === 'POST') {
+        const bearer = extractBearerToken(req.headers.authorization);
+        const body = await readJsonBody(req);
+        const clientIp =
+          req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+          req.socket.remoteAddress ||
+          'local';
+        if (bearer) {
+          const { user } = await auth.verifyToken(bearer);
+          const rate = userAnalysisLimiter.checkAndConsume(user.id);
+          if (!rate.allowed) {
+            throw new AuthError(429, 'RATE_LIMITED', `Rate limit reached. Try again in ${rate.retryAfterSeconds}s.`);
+          }
+        } else {
+          const rate = guestAnalysisLimiter.checkAndConsume(clientIp);
+          if (!rate.allowed) {
+            throw new AuthError(429, 'GUEST_RATE_LIMITED', 'Guest evaluation limit reached. Try again shortly.');
+          }
+        }
+        const evaluation = await practiceService.evaluateWrittenResponse(body || {});
+        sendJson(res, 200, evaluation);
+        return;
+      }
+
+      if (urlPath === '/api/learning/state' && method === 'GET') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const resState = await auth.getLearningState(userClient, user.id);
+        sendJson(res, 200, resState);
+        return;
+      }
+
+      if (urlPath === '/api/learning/state' && method === 'PUT') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const body = await readJsonBody(req);
+        const saved = await auth.saveLearningState(userClient, user.id, body);
+        sendJson(res, 200, saved);
+        return;
+      }
+
+      if (urlPath === '/api/learning/state' && method === 'DELETE') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const urlObj = new URL(req.url || '/api/learning/state', 'http://localhost');
+        const scope = urlObj.searchParams.get('scope') || 'all';
+        const cleared = await auth.clearLearningState(userClient, user.id, scope);
+        sendJson(res, 200, cleared);
         return;
       }
 

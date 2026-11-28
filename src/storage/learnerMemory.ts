@@ -37,6 +37,7 @@ export interface LearnerMemoryState {
   transcriptConsent: boolean;
   analyticsConsent: boolean;
   feedbackConsent: boolean;
+  educationalMemoryConsent: boolean;
   studyConsent: boolean;
   participantId: string;
   sessions: RecordedSession[];
@@ -79,6 +80,7 @@ export function createInitialMemoryState(): LearnerMemoryState {
     transcriptConsent: true,
     analyticsConsent: true,
     feedbackConsent: true,
+    educationalMemoryConsent: true,
     studyConsent: false,
     participantId: generatePseudonymousParticipantId(),
     sessions: [],
@@ -161,6 +163,7 @@ export function loadLearnerMemory(storage: StorageLike | null = getDefaultStorag
       transcriptConsent: parsed.transcriptConsent !== false,
       analyticsConsent: parsed.analyticsConsent !== false,
       feedbackConsent: parsed.feedbackConsent !== false,
+      educationalMemoryConsent: parsed.educationalMemoryConsent !== false,
       studyConsent: Boolean(parsed.studyConsent),
       participantId: sanitizeParticipantId(parsed.participantId),
       sessions: sanitizeRecordedSessions(parsed.sessions),
@@ -183,6 +186,7 @@ export function saveLearnerMemory(
     transcriptConsent: state.transcriptConsent !== false,
     analyticsConsent: state.analyticsConsent !== false,
     feedbackConsent: state.feedbackConsent !== false,
+    educationalMemoryConsent: state.educationalMemoryConsent !== false,
     studyConsent: Boolean(state.studyConsent),
     participantId: sanitizeParticipantId(state.participantId),
     sessions: sanitizeRecordedSessions(state.sessions),

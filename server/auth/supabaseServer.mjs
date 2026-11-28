@@ -322,6 +322,8 @@ export function createSupabaseAuthHelper(deps = {}) {
     await userClient.from('learning_goals').delete().eq('user_id', userId);
     await userClient.from('vocabulary_records').delete().eq('user_id', userId);
     await userClient.from('grammar_mistake_records').delete().eq('user_id', userId);
+    await userClient.from('grammar_exercise_attempts').delete().eq('user_id', userId);
+    await userClient.from('learner_learning_state').delete().eq('user_id', userId);
     await userClient.from('session_feedback').delete().eq('user_id', userId);
     await userClient.from('learning_progress').delete().eq('user_id', userId);
     await userClient.from('learner_profiles').delete().eq('user_id', userId);
@@ -369,6 +371,250 @@ export function createSupabaseAuthHelper(deps = {}) {
     return { feedbackPersisted: true };
   };
 
+  const getLearningState = async (userClient, userId) => {
+    try {
+      const [stateRes, vocabRes, mistakeRes, attemptsRes] = await Promise.all([
+        userClient.from('learner_learning_state').select('*').eq('user_id', userId).maybeSingle(),
+        userClient.from('vocabulary_records').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(200),
+        userClient.from('grammar_mistake_records').select('*').eq('user_id', userId).order('last_observed_at', { ascending: false }).limit(50),
+        userClient.from('grammar_exercise_attempts').select('*').eq('user_id', userId).order('attempted_at', { ascending: false }).limit(60),
+      ]);
+
+      if (stateRes.error || vocabRes.error || mistakeRes.error || attemptsRes.error) {
+        return { cloudReady: false, state: null };
+      }
+
+      const vocabulary = (vocabRes.data || []).map((v) => ({
+        id: v.meaning_key ? `vocab-${v.meaning_key}` : String(v.id),
+        wordOrExpression: v.word_or_phrase,
+        meaningKey: v.meaning_key || String(v.word_or_phrase || '').toLowerCase(),
+        simpleMeaning: v.meaning,
+        partOfSpeech: v.part_of_speech || 'expression',
+        naturalExample: v.natural_example || '',
+        nativeLanguageMeaning: v.native_meaning || null,
+        usageExplanation: v.conversation_context || 'Everyday communication',
+        category: v.category || 'everyday',
+        sourceType: v.source_type || 'manual',
+        sourceSessionId: v.session_id || null,
+        proficiencyFit: v.proficiency_fit || 'Intermediate',
+        dateAdded: v.created_at,
+        learningStatus: v.learning_status || 'new',
+        easeFactor: Number.isFinite(Number(v.ease_factor)) ? Number(v.ease_factor) : 2.5,
+        intervalDays: Number.isFinite(Number(v.interval_days)) ? Number(v.interval_days) : 0,
+        repetitions: Number.isFinite(Number(v.repetitions)) ? Number(v.repetitions) : 0,
+        lastReviewedAt: v.last_reviewed_at || null,
+        nextReviewAt: v.next_review_at || v.created_at,
+        revisionHistory: Array.isArray(v.revision_history) ? v.revision_history : [],
+      }));
+
+      const mistakes = (mistakeRes.data || []).map((m) => ({
+        id: m.concept_key ? `mistake-${m.concept_key}` : String(m.id),
+        conceptKey: m.concept_key || `${m.category}::core`,
+        category: m.category || 'other',
+        topicId: m.topic_id || m.category || 'verb_tense',
+        grammarConcept: m.grammar_concept || m.category || 'Grammar concept',
+        occurrenceCount: Number(m.frequency) || 1,
+        firstObservedAt: m.first_observed_at || m.created_at,
+        lastObservedAt: m.last_observed_at || m.updated_at,
+        sourceSessionIds: Array.isArray(m.source_session_ids) ? m.source_session_ids : [],
+        examples: Array.isArray(m.examples) ? m.examples : [],
+        practiceAttempts: Number(m.practice_attempts) || 0,
+        successfulCorrections: Number(m.successful_corrections) || 0,
+        status: m.status || 'isolated',
+      }));
+
+      const exerciseAttempts = (attemptsRes.data || []).map((a) => ({
+        id: a.id,
+        topicId: a.topic_id,
+        exerciseType: a.exercise_type,
+        prompt: a.prompt,
+        correct: Boolean(a.correct),
+        attemptedAt: a.attempted_at,
+      }));
+
+      return {
+        cloudReady: true,
+        educationalMemoryConsent: stateRes.data ? stateRes.data.educational_memory_consent !== false : true,
+        state: {
+          version: 1,
+          vocabulary,
+          mistakes,
+          exerciseAttempts,
+          processedSessionIds: Array.isArray(stateRes.data?.processed_session_ids)
+            ? stateRes.data.processed_session_ids
+            : [],
+          dismissedRecommendationIds: Array.isArray(stateRes.data?.dismissed_recommendation_ids)
+            ? stateRes.data.dismissed_recommendation_ids
+            : [],
+          updatedAt: stateRes.data?.updated_at || new Date().toISOString(),
+        },
+      };
+    } catch {
+      return { cloudReady: false, state: null };
+    }
+  };
+
+  const saveLearningState = async (userClient, userId, payload) => {
+    try {
+      const state = payload?.state || {};
+      const consent = payload?.educationalMemoryConsent !== false;
+      const metaRes = await userClient.from('learner_learning_state').upsert(
+        {
+          user_id: userId,
+          educational_memory_consent: consent,
+          processed_session_ids: Array.isArray(state.processedSessionIds)
+            ? state.processedSessionIds.slice(-100)
+            : [],
+          dismissed_recommendation_ids: Array.isArray(state.dismissedRecommendationIds)
+            ? state.dismissedRecommendationIds.slice(-50)
+            : [],
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+      if (metaRes.error) {
+        return { cloudSynced: false, error: metaRes.error.message };
+      }
+
+      if (!consent) {
+        return { cloudSynced: true };
+      }
+
+      const vocabRows = (Array.isArray(state.vocabulary) ? state.vocabulary : []).slice(0, 200).map((v) => ({
+        user_id: userId,
+        meaning_key: String(v.meaningKey || v.wordOrExpression).slice(0, 160),
+        session_id: v.sourceSessionId || null,
+        word_or_phrase: String(v.wordOrExpression || '').slice(0, 140),
+        meaning: String(v.simpleMeaning || '').slice(0, 300),
+        conversation_context: String(v.usageExplanation || '').slice(0, 260),
+        natural_example: String(v.naturalExample || '').slice(0, 300),
+        part_of_speech: String(v.partOfSpeech || 'expression').slice(0, 40),
+        native_meaning: v.nativeLanguageMeaning ? String(v.nativeLanguageMeaning).slice(0, 300) : null,
+        category: String(v.category || 'everyday').slice(0, 40),
+        source_type: String(v.sourceType || 'manual').slice(0, 30),
+        proficiency_fit: String(v.proficiencyFit || 'Intermediate').slice(0, 30),
+        learning_status: ['new', 'practicing', 'mastered'].includes(v.learningStatus)
+          ? v.learningStatus
+          : v.learningStatus === 'practiced'
+            ? 'mastered'
+            : v.learningStatus === 'learning' || v.learningStatus === 'due'
+              ? 'practicing'
+              : 'new',
+        ease_factor: Number.isFinite(Number(v.easeFactor)) ? Number(v.easeFactor) : 2.5,
+        interval_days: Math.max(0, Math.round(Number(v.intervalDays) || 0)),
+        repetitions: Math.max(0, Math.round(Number(v.repetitions) || 0)),
+        last_reviewed_at: v.lastReviewedAt || null,
+        next_review_at: v.nextReviewAt || new Date().toISOString(),
+        revision_history: Array.isArray(v.revisionHistory) ? v.revisionHistory.slice(-20) : [],
+        updated_at: new Date().toISOString(),
+      }));
+
+      // Sync removals first so deleted words do not reappear
+      const keepMeaningKeys = vocabRows.map((r) => r.meaning_key);
+      if (keepMeaningKeys.length === 0) {
+        await userClient.from('vocabulary_records').delete().eq('user_id', userId);
+      } else {
+        const existingVocab = await userClient.from('vocabulary_records').select('id,meaning_key').eq('user_id', userId);
+        const toDeleteIds = (existingVocab.data || [])
+          .filter((row) => !keepMeaningKeys.includes(row.meaning_key))
+          .map((row) => row.id);
+        if (toDeleteIds.length > 0) {
+          await userClient.from('vocabulary_records').delete().eq('user_id', userId).in('id', toDeleteIds);
+        }
+        const vUpsert = await userClient
+          .from('vocabulary_records')
+          .upsert(vocabRows, { onConflict: 'user_id,meaning_key' });
+        if (vUpsert.error) {
+          return { cloudSynced: false, error: vUpsert.error.message };
+        }
+      }
+
+      const mistakeRows = (Array.isArray(state.mistakes) ? state.mistakes : []).slice(0, 50).map((m) => ({
+        user_id: userId,
+        concept_key: String(m.conceptKey || `${m.category}::core`).slice(0, 120),
+        topic_id: String(m.topicId || m.category || 'verb_tense').slice(0, 60),
+        grammar_concept: String(m.grammarConcept || '').slice(0, 120),
+        original_utterance: String(m.examples?.[0]?.originalSentence || m.grammarConcept || '').slice(0, 300),
+        corrected_expression: String(m.examples?.[0]?.correctedSentence || '').slice(0, 300),
+        explanation: String(m.examples?.[0]?.explanationEnglish || m.grammarConcept || '').slice(0, 400),
+        category: String(m.category || 'other').slice(0, 60),
+        frequency: Math.max(1, Math.round(Number(m.occurrenceCount) || 1)),
+        resolved: m.status === 'stabilized',
+        first_observed_at: m.firstObservedAt || new Date().toISOString(),
+        last_observed_at: m.lastObservedAt || new Date().toISOString(),
+        source_session_ids: Array.isArray(m.sourceSessionIds) ? m.sourceSessionIds.slice(-20) : [],
+        examples: Array.isArray(m.examples) ? m.examples.slice(0, 5) : [],
+        practice_attempts: Math.max(0, Math.round(Number(m.practiceAttempts) || 0)),
+        successful_corrections: Math.max(0, Math.round(Number(m.successfulCorrections) || 0)),
+        status: String(m.status || 'isolated').slice(0, 30),
+        updated_at: new Date().toISOString(),
+      }));
+
+      const keepConceptKeys = mistakeRows.map((r) => r.concept_key);
+      if (keepConceptKeys.length === 0) {
+        await userClient.from('grammar_mistake_records').delete().eq('user_id', userId);
+      } else {
+        const existingMistakes = await userClient
+          .from('grammar_mistake_records')
+          .select('id,concept_key')
+          .eq('user_id', userId);
+        const delMistakeIds = (existingMistakes.data || [])
+          .filter((row) => !keepConceptKeys.includes(row.concept_key))
+          .map((row) => row.id);
+        if (delMistakeIds.length > 0) {
+          await userClient
+            .from('grammar_mistake_records')
+            .delete()
+            .eq('user_id', userId)
+            .in('id', delMistakeIds);
+        }
+        const mUpsert = await userClient
+          .from('grammar_mistake_records')
+          .upsert(mistakeRows, { onConflict: 'user_id,concept_key' });
+        if (mUpsert.error) {
+          return { cloudSynced: false, error: mUpsert.error.message };
+        }
+      }
+
+      const attemptRows = (Array.isArray(state.exerciseAttempts) ? state.exerciseAttempts : [])
+        .slice(0, 60)
+        .map((a) => ({
+          id: String(a.id).slice(0, 80),
+          user_id: userId,
+          topic_id: String(a.topicId || 'verb_tense').slice(0, 60),
+          exercise_type: String(a.exerciseType || 'practice').slice(0, 40),
+          prompt: String(a.prompt || '').slice(0, 260),
+          correct: Boolean(a.correct),
+          attempted_at: a.attemptedAt || new Date().toISOString(),
+        }));
+      if (attemptRows.length > 0) {
+        await userClient.from('grammar_exercise_attempts').upsert(attemptRows, { onConflict: 'id' });
+      }
+
+      return { cloudSynced: true };
+    } catch (err) {
+      return { cloudSynced: false, error: err instanceof Error ? err.message : 'Sync unavailable' };
+    }
+  };
+
+  const clearLearningState = async (userClient, userId, scope = 'all') => {
+    try {
+      if (scope === 'vocabulary' || scope === 'all') {
+        await userClient.from('vocabulary_records').delete().eq('user_id', userId);
+      }
+      if (scope === 'mistakes' || scope === 'all') {
+        await userClient.from('grammar_mistake_records').delete().eq('user_id', userId);
+        await userClient.from('grammar_exercise_attempts').delete().eq('user_id', userId);
+      }
+      if (scope === 'all') {
+        await userClient.from('learner_learning_state').delete().eq('user_id', userId);
+      }
+      return { cleared: true };
+    } catch {
+      return { cleared: false };
+    }
+  };
+
   return {
     env,
     verifyToken,
@@ -377,6 +623,9 @@ export function createSupabaseAuthHelper(deps = {}) {
     listSessions,
     saveSession,
     updateSessionFeedback,
+    getLearningState,
+    saveLearningState,
+    clearLearningState,
     deleteSession,
     deleteAllSessions,
     deleteAccount,

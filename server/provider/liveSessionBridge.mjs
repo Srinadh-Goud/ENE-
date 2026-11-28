@@ -92,6 +92,7 @@ export class LiveSessionBridge {
     this.model = null;
     this.profile = sanitizeLearnerProfile(null);
     this.observations = [];
+    this.educationalMemory = null;
     this.authContext = null;
     this.resumptionHandle = null;
     this.resuming = false;
@@ -296,7 +297,11 @@ export class LiveSessionBridge {
         outputAudioTranscription: {},
         sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
         contextWindowCompression: { slidingWindow: {} },
-        systemInstruction: buildTutorSystemInstruction(this.profile, this.observations),
+        systemInstruction: buildTutorSystemInstruction(
+          this.profile,
+          this.observations,
+          this.educationalMemory
+        ),
       };
 
       const session = this.connectLive
@@ -528,6 +533,10 @@ export class LiveSessionBridge {
         const personalization = msg.personalization && typeof msg.personalization === 'object' ? msg.personalization : {};
         this.profile = sanitizeLearnerProfile(personalization.profile);
         this.observations = sanitizeObservations(personalization.observations);
+        this.educationalMemory =
+          personalization.educationalMemory && typeof personalization.educationalMemory === 'object'
+            ? personalization.educationalMemory
+            : null;
         this.authContext = {
           authToken: typeof msg.authToken === 'string' ? msg.authToken : null,
           mode:

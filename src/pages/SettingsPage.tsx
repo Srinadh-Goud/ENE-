@@ -23,6 +23,7 @@ import {
   SelectInput,
   TextInput,
 } from '../components/ui/Primitives.tsx';
+import type { LearningMemoryState } from '../learning/types.ts';
 import {
   exportLearnerDataJson,
   exportStudyDataJson,
@@ -31,6 +32,7 @@ import {
 
 interface SettingsPageProps {
   memory: LearnerMemoryState;
+  learningMemory: LearningMemoryState;
   isCallActive: boolean;
   authMode: 'guest' | 'authenticated';
   userEmail: string | null;
@@ -39,9 +41,12 @@ interface SettingsPageProps {
   onToggleTranscriptConsent: (consent: boolean) => void;
   onToggleAnalyticsConsent: (consent: boolean) => void;
   onToggleFeedbackConsent: (consent: boolean) => void;
+  onToggleEducationalMemoryConsent: (consent: boolean) => void;
   onToggleStudyConsent: (consent: boolean) => void;
   onClearObservations: () => void;
   onClearHistory: () => void;
+  onClearVocabulary: () => void;
+  onClearMistakes: () => void;
   onResetAll: () => void;
   onRerunOnboarding: () => void;
   onSignOut: () => void;
@@ -51,6 +56,7 @@ interface SettingsPageProps {
 
 export function SettingsPage({
   memory,
+  learningMemory,
   isCallActive,
   authMode,
   userEmail,
@@ -59,9 +65,12 @@ export function SettingsPage({
   onToggleTranscriptConsent,
   onToggleAnalyticsConsent,
   onToggleFeedbackConsent,
+  onToggleEducationalMemoryConsent,
   onToggleStudyConsent,
   onClearObservations,
   onClearHistory,
+  onClearVocabulary,
+  onClearMistakes,
   onResetAll,
   onRerunOnboarding,
   onSignOut,
@@ -322,6 +331,22 @@ export function SettingsPage({
             <label className="flex items-start gap-2.5 text-[#172335]">
               <input
                 type="checkbox"
+                checked={memory.educationalMemoryConsent}
+                onChange={(e) => onToggleEducationalMemoryConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#007D80]"
+              />
+              <span>
+                <strong>Enable adaptive educational memory</strong>{' '}
+                <span className="text-[#657080]">
+                  (Builds Mistake Memory and Vocabulary Vault from reviews and shares a short focus
+                  summary at the start of future voice calls. Turning this off disables future tutor memory.)
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2.5 text-[#172335]">
+              <input
+                type="checkbox"
                 checked={memory.studyConsent}
                 onChange={(e) => onToggleStudyConsent(e.target.checked)}
                 className="mt-0.5 h-4 w-4 accent-[#007D80]"
@@ -342,8 +367,9 @@ export function SettingsPage({
 
           <p className="text-xs leading-relaxed text-[#657080]">
             API credentials remain exclusively on your backend server. Raw microphone audio and
-            camera video are never recorded. Stored: {memory.observations.length} session notes and{' '}
-            {memory.sessions.length} recorded conversations.
+            camera video are never recorded. Stored: {memory.observations.length} session notes,{' '}
+            {memory.sessions.length} recorded conversations, {learningMemory.vocabulary.length} vocabulary
+            items, and {learningMemory.mistakes.length} tracked grammar concepts.
           </p>
 
           <div className="flex flex-wrap gap-2">
@@ -353,6 +379,16 @@ export function SettingsPage({
             {memory.studyConsent && (
               <Button variant="secondary" size="sm" onClick={handleStudyExport}>
                 {studyExported ? 'Exported Study JSON' : 'Export Anonymized Study Data'}
+              </Button>
+            )}
+            {learningMemory.vocabulary.length > 0 && (
+              <Button variant="secondary" size="sm" onClick={onClearVocabulary}>
+                Clear Vocabulary Vault
+              </Button>
+            )}
+            {learningMemory.mistakes.length > 0 && (
+              <Button variant="secondary" size="sm" onClick={onClearMistakes}>
+                Clear Mistake Memory
               </Button>
             )}
             {memory.observations.length > 0 && (

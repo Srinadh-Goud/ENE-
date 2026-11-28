@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import { NATIVE_LANGUAGES } from '../../shared/personalization.mjs';
 import {
-  BookIcon,
-  BrainIcon,
   ChartIcon,
   LanguagesIcon,
   PhoneIcon,
-  SpellCheckIcon,
   TheaterIcon,
   WaveformIcon,
 } from '../components/ui/Icons.tsx';
@@ -19,8 +16,8 @@ import {
   PhaseEBadge,
   SectionHeader,
   SelectInput,
-  TextInput,
 } from '../components/ui/Primitives.tsx';
+import type { LearningMemoryState } from '../learning/types.ts';
 import type { LearnerMemoryState } from '../storage/learnerMemory.ts';
 
 function PhaseENotice({ moduleName }: { moduleName: string }) {
@@ -151,78 +148,6 @@ export function NativeBridgePage({ defaultLanguage }: { defaultLanguage: string 
   );
 }
 
-export function GrammarStudioPage() {
-  const [sentence, setSentence] = useState('');
-  return (
-    <div className="space-y-6">
-      <SectionHeader
-        title="Grammar Studio"
-        subtitle="Check sentence structure with simple, supportive explanations and natural alternatives."
-        action={<PhaseEBadge />}
-      />
-      <PhaseENotice moduleName="Grammar Studio" />
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card className="space-y-4 p-6">
-          <FieldLabel label="Your Sentence">
-            <textarea
-              rows={4}
-              value={sentence}
-              onChange={(e) => setSentence(e.target.value)}
-              placeholder="Write an English sentence you want feedback on..."
-              className="w-full rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] p-3.5 text-sm text-[#172335] placeholder-[#8A94A3] focus:border-[#007D80] focus:outline-none focus:ring-2 focus:ring-[#007D80]/15"
-            />
-          </FieldLabel>
-          <Button disabled>Analyze Sentence (Phase E)</Button>
-        </Card>
-
-        <Card className="p-6">
-          <EmptyState
-            icon={<SpellCheckIcon className="h-5 w-5" />}
-            title="Structured feedback output ready for Phase E"
-            description="Corrected sentence, mistake category, plain explanation, and natural alternatives will render here once Phase E analysis is connected."
-          />
-        </Card>
-      </div>
-    </div>
-  );
-}
-
-export function VocabularyVaultPage() {
-  const [query, setQuery] = useState('');
-  return (
-    <div className="space-y-6">
-      <SectionHeader
-        title="Vocabulary Vault"
-        subtitle="Useful words and natural phrases extracted from your real conversations."
-        action={<PhaseEBadge />}
-      />
-      <PhaseENotice moduleName="Vocabulary Vault" />
-
-      <Card className="space-y-5 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="w-full max-w-sm">
-            <TextInput
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter saved words or phrases..."
-            />
-          </div>
-          <Button variant="secondary" size="sm" disabled>
-            Practice Sentence (Phase E)
-          </Button>
-        </div>
-
-        <EmptyState
-          icon={<BookIcon className="h-5 w-5" />}
-          title="Your Vocabulary Vault is empty"
-          description="No placeholder words are seeded. In Phase E, useful phrases discovered during your live conversations will appear here."
-        />
-      </Card>
-    </div>
-  );
-}
-
 export function PronunciationLabPage() {
   return (
     <div className="space-y-6">
@@ -258,28 +183,13 @@ export function PronunciationLabPage() {
   );
 }
 
-export function MistakeMemoryPage() {
-  return (
-    <div className="space-y-6">
-      <SectionHeader
-        title="Mistake Memory"
-        subtitle="Track recurring expression gaps from real conversations and turn them into focused drills."
-        action={<PhaseEBadge />}
-      />
-      <PhaseENotice moduleName="Mistake Memory" />
-
-      <Card className="p-6">
-        <EmptyState
-          icon={<BrainIcon className="h-5 w-5" />}
-          title="No recorded mistakes yet"
-          description="Phase E will asynchronously extract genuine recurring mistakes from completed sessions without delaying live conversation responses."
-        />
-      </Card>
-    </div>
-  );
-}
-
-export function ProgressAnalyticsPage({ memory }: { memory: LearnerMemoryState }) {
+export function ProgressAnalyticsPage({
+  memory,
+  learningMemory,
+}: {
+  memory: LearnerMemoryState;
+  learningMemory?: LearningMemoryState;
+}) {
   const totalSessions = memory.sessions.length;
   const totalSeconds = memory.sessions.reduce((acc, s) => acc + s.durationSeconds, 0);
   const totalTurns = memory.sessions.reduce((acc, s) => acc + s.transcripts.length, 0);
@@ -336,12 +246,11 @@ export function ProgressAnalyticsPage({ memory }: { memory: LearnerMemoryState }
         </Card>
 
         <Card className="p-5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-[#657080]">Vocab & Mistake Metrics</p>
-            <PhaseEBadge />
-          </div>
-          <p className="mt-2 font-editorial text-3xl font-semibold text-[#657080]">—</p>
-          <p className="mt-1 text-[11px] text-[#657080]">Available after Phase E2 extraction</p>
+          <p className="text-xs text-[#657080]">Vocabulary & Mistake Concepts</p>
+          <p className="mt-2 font-editorial text-3xl font-semibold text-[#172335]">
+            {learningMemory ? `${learningMemory.vocabulary.length} / ${learningMemory.mistakes.length}` : '0 / 0'}
+          </p>
+          <p className="mt-1 text-[11px] text-[#657080]">Saved words / tracked grammar concepts</p>
         </Card>
       </div>
 

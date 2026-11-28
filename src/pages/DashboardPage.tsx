@@ -1,3 +1,7 @@
+import {
+  buildLearningRecommendations,
+  getEffectiveVocabularyStatus,
+} from '../../shared/learningMemory.mjs';
 import { getCorrectionModeConfig, getTutorProfile } from '../../shared/personalization.mjs';
 import {
   BookIcon,
@@ -11,14 +15,18 @@ import {
 } from '../components/ui/Icons.tsx';
 import { Badge, Button, Card, EmptyState, PhaseEBadge, SectionHeader } from '../components/ui/Primitives.tsx';
 import { TutorPortrait } from '../components/voice/TutorPortrait.tsx';
+import type { LearningMemoryState } from '../learning/types.ts';
 import type { LearnerMemoryState } from '../storage/learnerMemory.ts';
 import type { AppRoute } from '../types/navigation.ts';
 
 interface DashboardPageProps {
   memory: LearnerMemoryState;
+  learningMemory: LearningMemoryState;
   isCallActive: boolean;
   onNavigate: (route: AppRoute) => void;
   onStartLiveCall: () => void;
+  onOpenGrammarTopic: (topicId: string) => void;
+  onDismissRecommendation: (id: string) => void;
 }
 
 export function getTimeBasedGreeting(date: Date = new Date()): string {
@@ -36,9 +44,12 @@ function formatDuration(seconds: number): string {
 
 export function DashboardPage({
   memory,
+  learningMemory,
   isCallActive,
   onNavigate,
   onStartLiveCall,
+  onOpenGrammarTopic,
+  onDismissRecommendation,
 }: DashboardPageProps) {
   const tutor = getTutorProfile(memory.profile.tutorId);
   const correction = getCorrectionModeConfig(memory.profile.correctionMode);
@@ -48,33 +59,24 @@ export function DashboardPage({
     ? `${greetingPrefix}, ${memory.profile.learnerName}`
     : `${greetingPrefix}`;
 
-  const recommendedScenarios = [
-    {
-      title: 'Open Everyday Conversation',
-      detail: `Talk freely with ${tutor.name} about your day or interests in ${memory.profile.englishLevel} English.`,
-      ready: true,
-    },
-    {
-      title: 'Interview & Introduction Practice',
-      detail: 'Structured scenario workspace for introducing yourself and answering follow-ups.',
-      ready: false,
-      route: 'roleplay' as AppRoute,
-    },
-    {
-      title: `${memory.profile.nativeLanguage} Thought-to-English`,
-      detail: 'Translate everyday native-language thoughts into natural spoken phrasing.',
-      ready: false,
-      route: 'bridge' as AppRoute,
-    },
-  ];
+  const dueVocabCount = learningMemory.vocabulary.filter(
+    (v) => getEffectiveVocabularyStatus(v) === 'due'
+  ).length;
+  const recommendations = buildLearningRecommendations(learningMemory, memory.profile);
 
-  const studios: Array<{ route: AppRoute; title: string; subtitle: string; icon: typeof TheaterIcon }> = [
+  const studios: Array<{
+    route: AppRoute;
+    title: string;
+    subtitle: string;
+    activeNow?: boolean;
+    icon: typeof TheaterIcon;
+  }> = [
+    { route: 'grammar', title: 'Grammar Studio', subtitle: 'Personalized lessons & drills', activeNow: true, icon: SpellCheckIcon },
+    { route: 'vocabulary', title: 'Vocabulary Vault', subtitle: `${learningMemory.vocabulary.length} saved · ${dueVocabCount} due`, activeNow: true, icon: BookIcon },
+    { route: 'mistakes', title: 'Mistake Memory', subtitle: `${learningMemory.mistakes.length} tracked concepts`, activeNow: true, icon: BrainIcon },
     { route: 'roleplay', title: 'Roleplay Studio', subtitle: 'Real-world scenarios', icon: TheaterIcon },
     { route: 'bridge', title: 'Language Bridge', subtitle: `${memory.profile.nativeLanguage} helper`, icon: LanguagesIcon },
-    { route: 'grammar', title: 'Grammar Studio', subtitle: 'Sentence clarity', icon: SpellCheckIcon },
-    { route: 'vocabulary', title: 'Vocabulary Vault', subtitle: 'Saved expressions', icon: BookIcon },
     { route: 'pronunciation', title: 'Pronunciation Lab', subtitle: 'Speaking clarity', icon: WaveformIcon },
-    { route: 'mistakes', title: 'Mistake Memory', subtitle: 'Personal review', icon: BrainIcon },
   ];
 
   return (
@@ -171,28 +173,50 @@ export function DashboardPage({
 
       {/* Scenarios & Recent Conversations */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="min-w-0 p-5">
-          <h2 className="mb-4 text-base font-semibold text-[#172335]">Recommended Practice</h2>
-          <div className="space-y-3">
-            {recommendedScenarios.map((item) => (
+        <Card className="min-w-0 space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-[#172335]">Personalized Learning Actions</h2>
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              <Badge tone="cyan">{learningMemory.vocabulary.length} vocab</Badge>
+              <Badge tone={dueVocabCount > 0 ? 'amber' : 'slate'}>{dueVocabCount} due</Badge>
+              <Badge tone="slate">{learningMemory.mistakes.length} concepts</Badge>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {recommendations.map((rec) => (
               <div
-                key={item.title}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-4"
+                key={rec.id}
+                className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-3.5"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-semibold text-[#172335]">{item.title}</p>
-                    {!item.ready && <PhaseEBadge />}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-sm font-semibold text-[#172335]">{rec.title}</p>
+                    <Badge tone={rec.personalized ? 'emerald' : 'slate'}>
+                      {rec.personalized ? 'Personalized' : 'Optional Starter'}
+                    </Badge>
                   </div>
-                  <p className="mt-0.5 text-xs text-[#657080]">{item.detail}</p>
+                  <p className="mt-0.5 text-xs text-[#657080]">{rec.reason}</p>
                 </div>
-                <Button
-                  variant={item.ready ? 'primary' : 'secondary'}
-                  size="sm"
-                  onClick={item.ready ? onStartLiveCall : () => item.route && onNavigate(item.route)}
-                >
-                  {item.ready ? 'Start Call' : 'Preview'}
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      rec.type === 'grammar'
+                        ? onOpenGrammarTopic(rec.targetId)
+                        : onNavigate(rec.route)
+                    }
+                  >
+                    Continue
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onDismissRecommendation(rec.id)}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -271,7 +295,7 @@ export function DashboardPage({
                     <p className="text-xs text-[#657080]">{mod.subtitle}</p>
                   </div>
                 </div>
-                <PhaseEBadge />
+                {mod.activeNow ? <Badge tone="cyan">Active</Badge> : <PhaseEBadge />}
               </button>
             );
           })}

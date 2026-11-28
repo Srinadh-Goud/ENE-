@@ -11,6 +11,7 @@ interface SessionFeedbackCardProps {
   canAnalyze?: boolean;
   onRetry?: () => void;
   onDismiss?: () => void;
+  onSaveVocabWord?: (vocab: SessionFeedbackRecord['vocabularyRecommendations'][number]) => void;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -49,6 +50,7 @@ export function SessionFeedbackCard({
   canAnalyze = false,
   onRetry,
   onDismiss,
+  onSaveVocabWord,
 }: SessionFeedbackCardProps) {
   if (loading) {
     return (
@@ -352,6 +354,17 @@ export function SessionFeedbackCard({
                 <p className="text-[11px] text-[#657080]">
                   Usage: {vocab.appropriateUsage} · Level: {vocab.proficiencyFit}
                 </p>
+                {onSaveVocabWord && (
+                  <div className="pt-1">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onSaveVocabWord(vocab)}
+                    >
+                      Save to Vault
+                    </Button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

@@ -46,6 +46,11 @@ export interface CorrectionModeConfig {
 export interface PersonalizationPayload {
   profile: LearnerProfile;
   observations: string[];
+  educationalMemory?: {
+    focusGrammarAreas: string[];
+    practiceVocabulary: string[];
+    recentImprovements: string[];
+  } | null;
 }
 
 export const NATIVE_LANGUAGES: NativeLanguage[];
@@ -63,6 +68,7 @@ export function sanitizeLearnerProfile(rawProfile: Partial<LearnerProfile> | unk
 export function sanitizeObservations(rawObservations: unknown): string[];
 export function buildTutorSystemInstruction(
   rawProfile: Partial<LearnerProfile> | unknown,
-  rawObservations?: string[]
+  rawObservations?: string[],
+  rawEducationalMemory?: PersonalizationPayload['educationalMemory']
 ): string;
 export function buildGreetingPrompt(rawProfile: Partial<LearnerProfile> | unknown): string;

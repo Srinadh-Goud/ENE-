@@ -1,4 +1,5 @@
 import type { LearnerProfile } from '../../shared/personalization.mjs';
+import type { LearningMemoryState } from '../learning/types.ts';
 import {
   generatePseudonymousParticipantId,
   type LearnerMemoryState,
@@ -91,6 +92,33 @@ export async function deleteRemoteAccount(
   return authFetch('/api/account', accessToken, { method: 'DELETE' });
 }
 
+export async function fetchRemoteLearningState(accessToken: string): Promise<{
+  cloudReady: boolean;
+  educationalMemoryConsent?: boolean;
+  state: LearningMemoryState | null;
+}> {
+  return authFetch('/api/learning/state', accessToken);
+}
+
+export async function saveRemoteLearningState(
+  accessToken: string,
+  payload: { state: LearningMemoryState; educationalMemoryConsent: boolean }
+): Promise<{ cloudSynced: boolean; error?: string }> {
+  return authFetch('/api/learning/state', accessToken, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function clearRemoteLearningState(
+  accessToken: string,
+  scope: 'vocabulary' | 'mistakes' | 'all' = 'all'
+): Promise<{ cleared: boolean }> {
+  return authFetch(`/api/learning/state?scope=${encodeURIComponent(scope)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
 /**
  * Determine whether a newly authenticated user is a returning user with saved onboarding
  * or a new user carrying over guest preferences.
@@ -111,6 +139,7 @@ export function resolveAuthenticatedMemory(
         transcriptConsent: remoteProfile.transcriptConsent,
         analyticsConsent: guestLocal.analyticsConsent,
         feedbackConsent: guestLocal.feedbackConsent,
+        educationalMemoryConsent: guestLocal.educationalMemoryConsent,
         studyConsent: false,
         participantId: generatePseudonymousParticipantId(),
         sessions: remoteSessions,
@@ -137,6 +166,7 @@ export function resolveAuthenticatedMemory(
       transcriptConsent: guestLocal.transcriptConsent,
       analyticsConsent: guestLocal.analyticsConsent,
       feedbackConsent: guestLocal.feedbackConsent,
+      educationalMemoryConsent: guestLocal.educationalMemoryConsent,
       studyConsent: guestLocal.studyConsent,
       participantId: guestLocal.participantId,
       sessions: remoteSessions.length > 0 ? remoteSessions : guestLocal.sessions,

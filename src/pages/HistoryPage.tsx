@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { SessionAnalyticsCard } from '../components/analytics/SessionAnalyticsCard.tsx';
 import { SessionFeedbackCard } from '../components/feedback/SessionFeedbackCard.tsx';
+import type { SessionFeedbackRecord } from '../feedback/types.ts';
 import { HistoryIcon, PhoneIcon, TrashIcon } from '../components/ui/Icons.tsx';
 import {
   Badge,
@@ -16,6 +17,7 @@ interface HistoryPageProps {
   sessions: RecordedSession[];
   analyzingIds?: Record<string, boolean>;
   onAnalyzeSession?: (session: RecordedSession) => void;
+  onSaveVocabWord?: (vocab: SessionFeedbackRecord['vocabularyRecommendations'][number], sessionId: string) => void;
   onDeleteSession: (id: string) => void;
   onClearAll: () => void;
   onStartLiveCall: () => void;
@@ -31,6 +33,7 @@ export function HistoryPage({
   sessions,
   analyzingIds = {},
   onAnalyzeSession,
+  onSaveVocabWord,
   onDeleteSession,
   onClearAll,
   onStartLiveCall,
@@ -124,6 +127,9 @@ export function HistoryPage({
                       cloudSynced={Boolean(session.feedbackCloudSynced)}
                       canAnalyze={session.transcripts.some((t) => t.role === 'user')}
                       onRetry={onAnalyzeSession ? () => onAnalyzeSession(session) : undefined}
+                      onSaveVocabWord={
+                        onSaveVocabWord ? (v) => onSaveVocabWord(v, session.id) : undefined
+                      }
                       compact
                     />
                     {session.transcripts.length === 0 ? (

@@ -61,6 +61,7 @@ interface LiveRoomPageProps {
   onRetryFeedback?: () => void;
   onDismissLatestAnalytics?: () => void;
   onDismissLatestFeedback?: () => void;
+  onSaveVocabWord?: (vocab: SessionFeedbackRecord['vocabularyRecommendations'][number]) => void;
   onAnalyticsModalityChange?: (opts: { mode?: InteractionModality; videoActive?: boolean }) => void;
   onStartCall: (options?: {
     requireMic?: boolean;
@@ -119,6 +120,7 @@ export function LiveRoomPage({
   onRetryFeedback,
   onDismissLatestAnalytics,
   onDismissLatestFeedback,
+  onSaveVocabWord,
   onAnalyticsModalityChange,
   onStartCall,
   onEndCall,
@@ -848,6 +850,7 @@ export function LiveRoomPage({
           canAnalyze={snapshot.transcripts.some((t) => t.role === 'user')}
           onRetry={onRetryFeedback}
           onDismiss={onDismissLatestFeedback}
+          onSaveVocabWord={onSaveVocabWord}
         />
       )}
     </div>

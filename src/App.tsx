@@ -1,13 +1,24 @@
 import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  buildAdaptiveTutorMemorySummary,
+  createInitialLearningMemoryState,
+  ingestPhaseE2FeedbackIntoLearningMemory,
+  recordGrammarPracticeAttempt,
+  scheduleVocabularyReview,
+  upsertVocabularyRecord,
+} from '../shared/learningMemory.mjs';
 import { getTutorProfile, type LearnerProfile } from '../shared/personalization.mjs';
 import {
+  clearRemoteLearningState,
   clearRemoteSessions,
   deleteRemoteAccount,
   deleteRemoteSession,
+  fetchRemoteLearningState,
   fetchRemoteProfile,
   fetchRemoteSessions,
   resolveAuthenticatedMemory,
+  saveRemoteLearningState,
   saveRemoteProfile,
   saveRemoteSession,
 } from './auth/accountApi.ts';
@@ -16,19 +27,25 @@ import { supabase } from './lib/supabaseClient.ts';
 import { AuthPage, type AuthViewMode } from './pages/AuthPage.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import {
-  GrammarStudioPage,
-  MistakeMemoryPage,
   NativeBridgePage,
   ProgressAnalyticsPage,
   PronunciationLabPage,
   RoleplayStudioPage,
-  VocabularyVaultPage,
 } from './pages/EducationalModules.tsx';
+import { GrammarStudioPage } from './pages/GrammarStudioPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
 import { LandingPage } from './pages/LandingPage.tsx';
 import { LiveRoomPage } from './pages/LiveRoomPage.tsx';
+import { MistakeMemoryPage } from './pages/MistakeMemoryPage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
+import { VocabularyVaultPage } from './pages/VocabularyVaultPage.tsx';
+import {
+  clearLocalLearningMemory,
+  loadLocalLearningMemory,
+  saveLocalLearningMemory,
+} from './learning/learningStorage.ts';
+import type { LearningMemoryState } from './learning/types.ts';
 import {
   appendGenuineObservation,
   attachFeedbackToSession,
@@ -73,6 +90,10 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authViewMode, setAuthViewMode] = useState<AuthViewMode>('login');
   const [memory, setMemory] = useState<LearnerMemoryState>(() => loadLearnerMemory());
+  const [learningMemory, setLearningMemory] = useState<LearningMemoryState>(() =>
+    loadLocalLearningMemory()
+  );
+  const [grammarFocusTopicId, setGrammarFocusTopicId] = useState<string | null>(null);
   const [route, setRoute] = useState<AppRoute>('landing');
 
   const [snapshot, setSnapshot] = useState<ControllerSnapshot>(() =>
@@ -133,9 +154,13 @@ export default function App() {
       '';
 
     try {
-      const [remoteProfile, remoteSessions] = await Promise.all([
+      const [remoteProfile, remoteSessions, remoteLearning] = await Promise.all([
         fetchRemoteProfile(nextSession.access_token).catch(() => null),
         fetchRemoteSessions(nextSession.access_token).catch(() => []),
+        fetchRemoteLearningState(nextSession.access_token).catch(() => ({
+          cloudReady: false,
+          state: null,
+        })),
       ]);
 
       const { memory: resolved, shouldSyncCarryover } = resolveAuthenticatedMemory(
@@ -144,6 +169,15 @@ export default function App() {
         remoteSessions,
         preferredHint
       );
+
+      if (remoteLearning.cloudReady && remoteLearning.state) {
+        setLearningMemory(remoteLearning.state);
+        if (typeof remoteLearning.educationalMemoryConsent === 'boolean') {
+          resolved.educationalMemoryConsent = remoteLearning.educationalMemoryConsent;
+        }
+      } else {
+        setLearningMemory(createInitialLearningMemoryState());
+      }
 
       setMemory(resolved);
       if (shouldSyncCarryover) {
@@ -229,6 +263,29 @@ export default function App() {
     }
   }, [isCallActive, cameraSnap.visualAwareness]);
 
+  const syncLearningUpdate = useCallback(
+    (
+      updater: (prev: LearningMemoryState) => LearningMemoryState,
+      consentOverride?: boolean
+    ) => {
+      const consentEnabled = consentOverride ?? memory.educationalMemoryConsent;
+      setLearningMemory((prev) => {
+        const next = updater(prev);
+        if (authStatus === 'guest' && consentEnabled) {
+          saveLocalLearningMemory(next);
+        }
+        if (authStatus === 'authenticated' && session?.access_token) {
+          void saveRemoteLearningState(session.access_token, {
+            state: next,
+            educationalMemoryConsent: consentEnabled,
+          }).catch(() => undefined);
+        }
+        return next;
+      });
+    },
+    [authStatus, session?.access_token, memory.educationalMemoryConsent]
+  );
+
   const runPostSessionAnalysis = useCallback(
     async (params: {
       sessionId: string;
@@ -285,6 +342,14 @@ export default function App() {
               storage
             )
           );
+          if (memory.educationalMemoryConsent) {
+            syncLearningUpdate((cur) =>
+              ingestPhaseE2FeedbackIntoLearningMemory(cur, res.feedback, {
+                educationalMemoryConsent: true,
+                transcriptConsent: params.consent.transcriptConsent,
+              })
+            );
+          }
         }
 
         if (params.isLatestCall) {
@@ -323,7 +388,7 @@ export default function App() {
         }
       }
     },
-    [authStatus, session?.access_token]
+    [authStatus, session?.access_token, memory.educationalMemoryConsent, syncLearningUpdate]
   );
 
   const persistCompletedSession = useCallback(
@@ -514,6 +579,7 @@ export default function App() {
     sessionStorage.setItem(GUEST_SESSION_KEY, 'true');
     setAuthStatus('guest');
     setMemory(loadLearnerMemory());
+    setLearningMemory(loadLocalLearningMemory());
     setRoute(targetRoute);
   };
 
@@ -537,10 +603,14 @@ export default function App() {
     setLatestSessionAnalytics(null);
     setLatestSessionFeedback(null);
     setRoute('live');
+    const educationalMemory = buildAdaptiveTutorMemorySummary(learningMemory, {
+      educationalMemoryConsent: memory.educationalMemoryConsent,
+    });
     void controllerRef.current?.startCall(
       {
         profile: callProfile,
         observations: memory.observations,
+        educationalMemory,
       },
       authStatus === 'authenticated' && session?.access_token
         ? { mode: 'authenticated', authToken: session.access_token }
@@ -600,6 +670,7 @@ export default function App() {
     setLatestSessionAnalytics(null);
     setLatestSessionFeedback(null);
     setMemory(createInitialMemoryState());
+    setLearningMemory(createInitialLearningMemoryState());
     setAuthViewMode('login');
     setRoute('auth');
   };
@@ -612,6 +683,7 @@ export default function App() {
     try {
       const res = await deleteRemoteAccount(session.access_token);
       resetLearnerMemory();
+      clearLocalLearningMemory();
       sessionStorage.removeItem(GUEST_SESSION_KEY);
       if (supabase) {
         await supabase.auth.signOut().catch(() => undefined);
@@ -619,6 +691,7 @@ export default function App() {
       setSession(null);
       setAuthStatus('unauthenticated');
       setMemory(createInitialMemoryState());
+      setLearningMemory(createInitialLearningMemoryState());
       setRoute('landing');
       return res.message;
     } catch (err) {
@@ -732,9 +805,20 @@ export default function App() {
       {route === 'home' && (
         <DashboardPage
           memory={memory}
+          learningMemory={learningMemory}
           isCallActive={isCallActive}
           onNavigate={handleNavigate}
           onStartLiveCall={handleStartCall}
+          onOpenGrammarTopic={(topicId) => {
+            setGrammarFocusTopicId(topicId);
+            handleNavigate('grammar');
+          }}
+          onDismissRecommendation={(id) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              dismissedRecommendationIds: [...prev.dismissedRecommendationIds, id],
+            }))
+          }
         />
       )}
 
@@ -767,6 +851,21 @@ export default function App() {
           }}
           onDismissLatestAnalytics={() => setLatestSessionAnalytics(null)}
           onDismissLatestFeedback={() => setLatestSessionFeedback(null)}
+          onSaveVocabWord={(vocab) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              vocabulary: upsertVocabularyRecord(prev.vocabulary, {
+                wordOrExpression: vocab.wordOrExpression,
+                simpleMeaning: vocab.simpleMeaning,
+                naturalExample: vocab.contextualExample,
+                nativeLanguageMeaning: vocab.explanationNative,
+                usageExplanation: vocab.appropriateUsage,
+                sourceType: vocab.sourceType,
+                sourceSessionId: latestSessionFeedback?.sessionId ?? null,
+                proficiencyFit: vocab.proficiencyFit,
+              }),
+            }))
+          }
           onAnalyticsModalityChange={(opts) => controllerRef.current?.setAnalyticsModality(opts)}
           onStartCall={handleStartCall}
           onEndCall={handleEndCall}
@@ -786,11 +885,97 @@ export default function App() {
 
       {route === 'roleplay' && <RoleplayStudioPage onStartLiveCall={() => setRoute('live')} />}
       {route === 'bridge' && <NativeBridgePage defaultLanguage={memory.profile.nativeLanguage} />}
-      {route === 'grammar' && <GrammarStudioPage />}
-      {route === 'vocabulary' && <VocabularyVaultPage />}
+      {route === 'grammar' && (
+        <GrammarStudioPage
+          profile={memory.profile}
+          learningMemory={learningMemory}
+          initialTopicId={grammarFocusTopicId}
+          accessToken={authMode === 'authenticated' ? session?.access_token : null}
+          onRecordAttempt={(attempt) =>
+            syncLearningUpdate((prev) => recordGrammarPracticeAttempt(prev, attempt))
+          }
+          onDismissRecommendation={(id) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              dismissedRecommendationIds: [...prev.dismissedRecommendationIds, id],
+            }))
+          }
+        />
+      )}
+      {route === 'vocabulary' && (
+        <VocabularyVaultPage
+          profile={memory.profile}
+          vocabulary={learningMemory.vocabulary}
+          isCallActive={isCallActive}
+          onAddWord={(word) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              vocabulary: upsertVocabularyRecord(prev.vocabulary, {
+                ...word,
+                sourceType: 'manual',
+                proficiencyFit: memory.profile.englishLevel,
+              }),
+            }))
+          }
+          onReviewWord={(wordId, outcome) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              vocabulary: prev.vocabulary.map((w) =>
+                w.id === wordId ? scheduleVocabularyReview(w, outcome) : w
+              ),
+            }))
+          }
+          onRemoveWord={(wordId) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              vocabulary: prev.vocabulary.filter((w) => w.id !== wordId),
+            }))
+          }
+        />
+      )}
       {route === 'pronunciation' && <PronunciationLabPage />}
-      {route === 'mistakes' && <MistakeMemoryPage />}
-      {route === 'analytics' && <ProgressAnalyticsPage memory={memory} />}
+      {route === 'mistakes' && (
+        <MistakeMemoryPage
+          mistakes={learningMemory.mistakes}
+          educationalMemoryConsent={memory.educationalMemoryConsent}
+          transcriptConsent={memory.transcriptConsent}
+          adaptiveTutorMemory={buildAdaptiveTutorMemorySummary(learningMemory, {
+            educationalMemoryConsent: memory.educationalMemoryConsent,
+          })}
+          onPracticeTopic={(topicId) => {
+            setGrammarFocusTopicId(topicId);
+            handleNavigate('grammar');
+          }}
+          onRemoveMistake={(mistakeId) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              mistakes: prev.mistakes.filter((m) => m.id !== mistakeId),
+            }))
+          }
+          onClearMistakes={() => {
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              mistakes: [],
+              exerciseAttempts: [],
+            }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void clearRemoteLearningState(session.access_token, 'mistakes').catch(() => undefined);
+            }
+          }}
+          onToggleMemoryConsent={(enabled) => {
+            syncMemoryUpdate((prev) => ({ ...prev, educationalMemoryConsent: enabled }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void saveRemoteLearningState(session.access_token, {
+                state: learningMemory,
+                educationalMemoryConsent: enabled,
+              }).catch(() => undefined);
+            }
+          }}
+        />
+      )}
+      {route === 'analytics' && (
+        <ProgressAnalyticsPage memory={memory} learningMemory={learningMemory} />
+      )}
 
       {route === 'history' && (
         <HistoryPage
@@ -812,6 +997,21 @@ export default function App() {
               isLatestCall: false,
             });
           }}
+          onSaveVocabWord={(vocab, sessId) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              vocabulary: upsertVocabularyRecord(prev.vocabulary, {
+                wordOrExpression: vocab.wordOrExpression,
+                simpleMeaning: vocab.simpleMeaning,
+                naturalExample: vocab.contextualExample,
+                nativeLanguageMeaning: vocab.explanationNative,
+                usageExplanation: vocab.appropriateUsage,
+                sourceType: vocab.sourceType,
+                sourceSessionId: sessId,
+                proficiencyFit: vocab.proficiencyFit,
+              }),
+            }))
+          }
           onDeleteSession={(id) => {
             syncMemoryUpdate((prev) => deleteRecordedSession(prev, id, null));
             if (authMode === 'authenticated' && session?.access_token) {
@@ -831,6 +1031,7 @@ export default function App() {
       {route === 'settings' && (
         <SettingsPage
           memory={memory}
+          learningMemory={learningMemory}
           isCallActive={isCallActive}
           authMode={authMode}
           userEmail={session?.user?.email ?? null}
@@ -845,6 +1046,15 @@ export default function App() {
           onToggleFeedbackConsent={(consent) =>
             syncMemoryUpdate((prev) => ({ ...prev, feedbackConsent: consent }))
           }
+          onToggleEducationalMemoryConsent={(consent) => {
+            syncMemoryUpdate((prev) => ({ ...prev, educationalMemoryConsent: consent }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void saveRemoteLearningState(session.access_token, {
+                state: learningMemory,
+                educationalMemoryConsent: consent,
+              }).catch(() => undefined);
+            }
+          }}
           onToggleStudyConsent={(consent) =>
             syncMemoryUpdate((prev) => ({ ...prev, studyConsent: consent }))
           }
@@ -855,7 +1065,22 @@ export default function App() {
               void clearRemoteSessions(session.access_token).catch(() => undefined);
             }
           }}
-          onResetAll={() => setMemory(resetLearnerMemory())}
+          onClearVocabulary={() => {
+            syncLearningUpdate((prev) => ({ ...prev, vocabulary: [] }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void clearRemoteLearningState(session.access_token, 'vocabulary').catch(() => undefined);
+            }
+          }}
+          onClearMistakes={() => {
+            syncLearningUpdate((prev) => ({ ...prev, mistakes: [], exerciseAttempts: [] }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void clearRemoteLearningState(session.access_token, 'mistakes').catch(() => undefined);
+            }
+          }}
+          onResetAll={() => {
+            setMemory(resetLearnerMemory());
+            setLearningMemory(clearLocalLearningMemory());
+          }}
           onRerunOnboarding={() => setRoute('onboarding')}
           onSignOut={() => void handleSignOut()}
           onOpenAuth={() => {
