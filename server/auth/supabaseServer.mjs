@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { aggregateLearnerProgress } from '../../shared/learnerAnalytics.mjs';
 import { sanitizeLearnerProfile, sanitizeObservations } from '../../shared/personalization.mjs';
 
 export class AuthError extends Error {
@@ -124,6 +125,7 @@ export function createSupabaseAuthHelper(deps = {}) {
       }),
       onboardingCompleted: Boolean(data.onboarding_completed),
       transcriptConsent: data.transcript_consent !== false,
+      studyConsent: Boolean(data.study_consent),
       observations: sanitizeObservations(data.observations),
       updatedAt: data.updated_at,
     };
@@ -145,6 +147,7 @@ export function createSupabaseAuthHelper(deps = {}) {
       bilingual_mode: cleanProfile.bilingualMode,
       onboarding_completed: Boolean(payload?.onboardingCompleted),
       transcript_consent: payload?.transcriptConsent !== false,
+      study_consent: Boolean(payload?.studyConsent),
       observations,
       updated_at: new Date().toISOString(),
     };
@@ -157,10 +160,12 @@ export function createSupabaseAuthHelper(deps = {}) {
       error &&
       (error.code === '42703' ||
         error.code === 'PGRST204' ||
-        String(error.message || '').includes('bilingual_mode'))
+        String(error.message || '').includes('bilingual_mode') ||
+        String(error.message || '').includes('study_consent'))
     ) {
       const legacyRow = { ...row };
       delete legacyRow.bilingual_mode;
+      delete legacyRow.study_consent;
       ({ error } = await userClient
         .from('learner_profiles')
         .upsert(legacyRow, { onConflict: 'user_id' }));
@@ -173,6 +178,7 @@ export function createSupabaseAuthHelper(deps = {}) {
       profile: cleanProfile,
       onboardingCompleted: row.onboarding_completed,
       transcriptConsent: row.transcript_consent,
+      studyConsent: row.study_consent,
       observations,
       updatedAt: row.updated_at,
     };
@@ -1013,6 +1019,38 @@ export function createSupabaseAuthHelper(deps = {}) {
     }
   };
 
+  const getUnifiedAnalyticsSummary = async (userClient, userId, dateRange = { preset: 'all' }) => {
+    try {
+      const [profileData, sessionsList, learningRes, practiceRes, adaptiveRes] = await Promise.all([
+        getProfile(userClient, userId).catch(() => null),
+        listSessions(userClient, userId).catch(() => null),
+        getLearningState(userClient, userId).catch(() => ({ cloudReady: false, state: null })),
+        getPracticeState(userClient, userId).catch(() => ({ cloudReady: false, state: null })),
+        getAdaptiveRoleplayState(userClient, userId).catch(() => ({ cloudReady: false, state: null })),
+      ]);
+
+      if (!Array.isArray(sessionsList)) {
+        return { cloudReady: false, summary: null };
+      }
+
+      const summary = aggregateLearnerProgress({
+        memory: {
+          profile: profileData?.profile || sanitizeLearnerProfile(null),
+          sessions: sessionsList,
+          studyConsent: Boolean(profileData?.studyConsent),
+        },
+        learningMemory: learningRes?.state || {},
+        practiceMemory: practiceRes?.state || {},
+        adaptiveMemory: adaptiveRes?.state || {},
+        dateRange,
+      });
+
+      return { cloudReady: true, summary };
+    } catch {
+      return { cloudReady: false, summary: null };
+    }
+  };
+
   return {
     env,
     verifyToken,
@@ -1030,6 +1068,7 @@ export function createSupabaseAuthHelper(deps = {}) {
     getAdaptiveRoleplayState,
     saveAdaptiveRoleplayState,
     clearAdaptiveRoleplayState,
+    getUnifiedAnalyticsSummary,
     deleteSession,
     deleteAllSessions,
     deleteAccount,

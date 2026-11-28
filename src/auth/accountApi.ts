@@ -2,6 +2,7 @@ import type { LearnerProfile } from '../../shared/personalization.mjs';
 import type { LearningMemoryState } from '../learning/types.ts';
 import type { E4PracticeMemoryState } from '../practice/types.ts';
 import type { E5AdaptiveMemoryState } from '../roleplay/types.ts';
+import type { DateRangeFilter, UnifiedProgressSummary } from '../../shared/learnerAnalytics.mjs';
 import {
   generatePseudonymousParticipantId,
   type LearnerMemoryState,
@@ -171,6 +172,17 @@ export async function clearRemoteAdaptiveState(
   return authFetch(`/api/adaptive/state?scope=${encodeURIComponent(scope)}`, accessToken, {
     method: 'DELETE',
   });
+}
+
+export async function fetchRemoteAnalyticsSummary(
+  accessToken: string,
+  dateRange: DateRangeFilter = { preset: 'all' }
+): Promise<{ cloudReady: boolean; summary: UnifiedProgressSummary | null }> {
+  const q = new URLSearchParams();
+  q.set('preset', dateRange.preset);
+  if (dateRange.customStart) q.set('start', dateRange.customStart);
+  if (dateRange.customEnd) q.set('end', dateRange.customEnd);
+  return authFetch(`/api/analytics/summary?${q.toString()}`, accessToken);
 }
 
 /**

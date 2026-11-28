@@ -498,6 +498,21 @@ export async function createAppServer({
         return;
       }
 
+      if (urlPath === '/api/analytics/summary' && method === 'GET') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const urlObj = new URL(req.url || '/api/analytics/summary', 'http://localhost');
+        const preset = urlObj.searchParams.get('preset') || 'all';
+        const customStart = urlObj.searchParams.get('start') || undefined;
+        const customEnd = urlObj.searchParams.get('end') || undefined;
+        const result = await auth.getUnifiedAnalyticsSummary(userClient, user.id, {
+          preset,
+          customStart,
+          customEnd,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
       if (urlPath.startsWith('/api/')) {
         sendJson(res, 404, { error: 'Unknown API endpoint.' });
         return;

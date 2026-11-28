@@ -37,9 +37,6 @@ import { AppShell } from './components/layout/AppShell.tsx';
 import { supabase } from './lib/supabaseClient.ts';
 import { AuthPage, type AuthViewMode } from './pages/AuthPage.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
-import {
-  ProgressAnalyticsPage,
-} from './pages/EducationalModules.tsx';
 import { GrammarStudioPage } from './pages/GrammarStudioPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
 import { LandingPage } from './pages/LandingPage.tsx';
@@ -47,6 +44,7 @@ import { LiveRoomPage } from './pages/LiveRoomPage.tsx';
 import { MistakeMemoryPage } from './pages/MistakeMemoryPage.tsx';
 import { NativeBridgePage } from './pages/NativeBridgePage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
+import { ProgressAnalyticsPage } from './pages/ProgressAnalyticsPage.tsx';
 import { PronunciationLabPage } from './pages/PronunciationLabPage.tsx';
 import { RoleplayStudioPage } from './pages/RoleplayStudioPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
@@ -1295,13 +1293,65 @@ export default function App() {
         />
       )}
       {route === 'analytics' && (
-        <ProgressAnalyticsPage memory={memory} learningMemory={learningMemory} />
+        <ProgressAnalyticsPage
+          memory={memory}
+          learningMemory={learningMemory}
+          practiceMemory={e4PracticeMemory}
+          adaptiveMemory={e5AdaptiveMemory}
+          authMode={authMode}
+          onNavigate={handleNavigate}
+          onOpenGrammarTopic={(topicId) => {
+            setGrammarFocusTopicId(topicId);
+            handleNavigate('grammar');
+          }}
+          onOpenRoleplayScenario={(scenarioId) => {
+            setRoleplayFocusScenarioId(scenarioId);
+            handleNavigate('roleplay');
+          }}
+          onDismissRecommendation={(id) => {
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              dismissedRecommendationIds: [...prev.dismissedRecommendationIds, id],
+            }));
+            syncE5AdaptiveUpdate((prev) => ({
+              ...prev,
+              dismissedRecommendationIds: [...prev.dismissedRecommendationIds, id],
+            }));
+          }}
+          onSaveVocabWord={(vocab, sessId) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              vocabulary: upsertVocabularyRecord(prev.vocabulary, {
+                wordOrExpression: vocab.wordOrExpression,
+                simpleMeaning: vocab.simpleMeaning,
+                naturalExample: vocab.contextualExample,
+                nativeLanguageMeaning: vocab.explanationNative,
+                usageExplanation: vocab.appropriateUsage,
+                sourceType: vocab.sourceType,
+                sourceSessionId: sessId,
+                proficiencyFit: vocab.proficiencyFit,
+              }),
+            }))
+          }
+        />
       )}
 
       {route === 'history' && (
         <HistoryPage
           sessions={memory.sessions}
+          profile={memory.profile}
+          consent={{
+            transcriptConsent: memory.transcriptConsent,
+            analyticsConsent: memory.analyticsConsent,
+            feedbackConsent: memory.feedbackConsent,
+          }}
           analyzingIds={analyzingHistoryIds}
+          onNavigate={(r, topicId) => {
+            if (r === 'grammar' && topicId) {
+              setGrammarFocusTopicId(topicId);
+            }
+            handleNavigate(r);
+          }}
           onAnalyzeSession={(sess) => {
             void runPostSessionAnalysis({
               sessionId: sess.id,
