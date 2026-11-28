@@ -10,6 +10,8 @@ import {
   type TutorId,
 } from '../../shared/personalization.mjs';
 import { DiagnosticsPanel } from '../components/DiagnosticsPanel.tsx';
+import { SessionAnalyticsCard } from '../components/analytics/SessionAnalyticsCard.tsx';
+import type { InteractionModality, SessionAnalyticsRecord } from '../analytics/types.ts';
 import {
   EyeIcon,
   LanguagesIcon,
@@ -41,7 +43,18 @@ interface LiveRoomPageProps {
   isCallActive: boolean;
   activeCallProfile: LearnerProfile | null;
   storedProfile: LearnerProfile;
-  onStartCall: (options?: { requireMic?: boolean }) => void;
+  latestAnalytics?: {
+    record: SessionAnalyticsRecord;
+    cloudSynced: boolean;
+    ephemeralOnly: boolean;
+  } | null;
+  onDismissLatestAnalytics?: () => void;
+  onAnalyticsModalityChange?: (opts: { mode?: InteractionModality; videoActive?: boolean }) => void;
+  onStartCall: (options?: {
+    requireMic?: boolean;
+    modality?: InteractionModality;
+    videoActive?: boolean;
+  }) => void;
   onEndCall: () => void;
   onToggleMute: () => void;
   onEnableMicrophone: () => Promise<boolean>;
@@ -89,6 +102,9 @@ export function LiveRoomPage({
   isCallActive,
   activeCallProfile,
   storedProfile,
+  latestAnalytics,
+  onDismissLatestAnalytics,
+  onAnalyticsModalityChange,
   onStartCall,
   onEndCall,
   onToggleMute,
@@ -174,12 +190,13 @@ export function LiveRoomPage({
 
   const handleModeSelect = async (nextMode: InteractionMode) => {
     setMode(nextMode);
+    let camNow = camera.status === 'active';
     if (nextMode !== 'text' && isCallActive) {
       await onEnableMicrophone();
     }
     if (nextMode === 'video' || nextMode === 'multimodal') {
       if (camera.status !== 'active') {
-        await onEnableCamera();
+        camNow = await onEnableCamera();
       }
     }
     if (nextMode === 'voice' || nextMode === 'text') {
@@ -187,6 +204,7 @@ export function LiveRoomPage({
         onToggleVisualAwareness(false);
       }
     }
+    onAnalyticsModalityChange?.({ mode: nextMode, videoActive: camNow });
   };
 
   const handleVisualAwarenessClick = async () => {
@@ -494,7 +512,16 @@ export function LiveRoomPage({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 {!isCallActive ? (
-                  <Button size="md" onClick={() => onStartCall({ requireMic: mode !== 'text' })}>
+                  <Button
+                    size="md"
+                    onClick={() =>
+                      onStartCall({
+                        requireMic: mode !== 'text',
+                        modality: mode,
+                        videoActive: camera.status === 'active',
+                      })
+                    }
+                  >
                     <PhoneIcon className="h-4 w-4" />
                     {mode === 'text' ? 'Start Text Call' : 'Start Call'}
                   </Button>
@@ -535,9 +562,17 @@ export function LiveRoomPage({
                 <Button
                   variant={camera.status === 'active' ? 'primary' : 'secondary'}
                   size="md"
-                  onClick={() =>
-                    camera.status === 'active' ? onDisableCamera() : void onEnableCamera()
-                  }
+                  onClick={() => {
+                    if (camera.status === 'active') {
+                      onDisableCamera();
+                    } else {
+                      void onEnableCamera().then((ok) => {
+                        if (ok) {
+                          onAnalyticsModalityChange?.({ videoActive: true });
+                        }
+                      });
+                    }
+                  }}
                 >
                   {camera.status === 'active' ? (
                     <>
@@ -776,6 +811,16 @@ export function LiveRoomPage({
 
       {/* Collapsible Runtime Diagnostics */}
       <DiagnosticsPanel diagnostics={snapshot.diagnostics} onCopyReport={onCopyDiagnostics} />
+
+      {/* Post-Session Speech Analytics Summary */}
+      {!isCallActive && latestAnalytics && (
+        <SessionAnalyticsCard
+          analytics={latestAnalytics.record}
+          cloudSynced={latestAnalytics.cloudSynced}
+          ephemeralOnly={latestAnalytics.ephemeralOnly}
+          onDismiss={onDismissLatestAnalytics}
+        />
+      )}
     </div>
   );
 }

@@ -183,6 +183,8 @@ export function createSupabaseAuthHelper(deps = {}) {
       tutorId: s.tutor_id,
       tutorName: s.tutor_name,
       status: s.status,
+      analytics: s.analytics_summary ?? null,
+      analyticsCloudSynced: Boolean(s.analytics_summary),
       transcripts: Array.isArray(s.conversation_transcripts)
         ? s.conversation_transcripts
             .slice()
@@ -205,6 +207,11 @@ export function createSupabaseAuthHelper(deps = {}) {
       throw new AuthError(400, 'INVALID_SESSION', 'Session ID is required.');
     }
 
+    const wantAnalytics =
+      sessionPayload.saveAnalytics === true &&
+      sessionPayload.analytics &&
+      typeof sessionPayload.analytics === 'object';
+
     const row = {
       id: sessionPayload.id,
       user_id: userId,
@@ -218,11 +225,29 @@ export function createSupabaseAuthHelper(deps = {}) {
         typeof sessionPayload.observation === 'string'
           ? sessionPayload.observation.slice(0, 200)
           : null,
+      ...(wantAnalytics ? { analytics_summary: sessionPayload.analytics } : {}),
     };
 
-    const { error: sessErr } = await userClient
+    let analyticsPersisted = wantAnalytics;
+    let { error: sessErr } = await userClient
       .from('conversation_sessions')
       .upsert(row, { onConflict: 'id' });
+
+    if (
+      sessErr &&
+      wantAnalytics &&
+      (sessErr.code === 'PGRST204' ||
+        sessErr.code === '42703' ||
+        String(sessErr.message || '').includes('analytics_summary'))
+    ) {
+      // Fallback safely if 0003 migration is pending without claiming cloud analytics saved
+      const { analytics_summary: _omitted, ...fallbackRow } = row;
+      const retry = await userClient
+        .from('conversation_sessions')
+        .upsert(fallbackRow, { onConflict: 'id' });
+      sessErr = retry.error;
+      analyticsPersisted = false;
+    }
 
     if (sessErr) {
       throw new AuthError(500, 'SESSION_WRITE_ERROR', sessErr.message);
@@ -252,7 +277,7 @@ export function createSupabaseAuthHelper(deps = {}) {
       }
     }
 
-    return { saved: true, id: row.id };
+    return { saved: true, id: row.id, analyticsPersisted };
   };
 
   const deleteSession = async (userClient, userId, sessionId) => {

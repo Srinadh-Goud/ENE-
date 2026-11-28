@@ -1,5 +1,7 @@
 import { createBrowserMicCapture, queryMicPermission, type MicCapture } from '../audio/microphoneCapture.ts';
 import { createBrowserAudioPlayer, type AudioPlayer } from '../audio/pcmPlayer.ts';
+import { SpeechAnalyticsSession } from '../analytics/speechAnalyticsEngine.ts';
+import type { InteractionModality, SessionAnalyticsRecord } from '../analytics/types.ts';
 import type { PersonalizationPayload } from '../../shared/personalization.mjs';
 import type {
   ConnectionStatus,
@@ -32,7 +34,7 @@ export interface ControllerDeps {
   createWebSocket?: (url: string) => WebSocketLike;
   createAudioContext?: () => AudioContextLike;
   createMicCapture?: (ctx: AudioContextLike, callbacks: {
-    onChunk: (base64Pcm: string, rms: number) => void;
+    onChunk: (base64Pcm: string, rms: number, pcmBuffer?: ArrayBuffer) => void;
     onLevel?: (rms: number) => void;
     onError?: (err: Error) => void;
   }) => MicCapture;
@@ -53,6 +55,7 @@ export interface ControllerDeps {
   greetingTimeoutMs?: number;
   responseTimeoutMs?: number;
   interruptedPulseMs?: number;
+  analyticsUseWorker?: boolean;
 }
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 15000;
@@ -141,6 +144,9 @@ export class ConversationController {
   private activeTurnId = 1;
   private micMuted = false;
   private micInitialized = false;
+  private analyticsSession: SpeechAnalyticsSession | null = null;
+  private analyticsModality: InteractionModality = 'voice';
+  private analyticsVideoUsed = false;
 
   constructor(deps: ControllerDeps = {}) {
     this.deps = deps;
@@ -173,9 +179,19 @@ export class ConversationController {
     }
   }
 
+  private syncAnalyticsState() {
+    this.analyticsSession?.recordStateTransition({
+      state: this.state,
+      connected: this.connectionStatus === 'connected',
+      micMuted: this.micMuted,
+      tutorPlaying: this.diagnostics.playbackQueueStatus === 'playing',
+    });
+  }
+
   private setState(nextState: ConversationState) {
     this.state = nextState;
     this.diagnostics.conversationState = nextState;
+    this.syncAnalyticsState();
     this.emit();
   }
 
@@ -265,7 +281,7 @@ export class ConversationController {
   async startCall(
     personalization?: PersonalizationPayload,
     auth?: { mode: 'guest' | 'authenticated'; authToken?: string | null },
-    options?: { requireMic?: boolean }
+    options?: { requireMic?: boolean; modality?: InteractionModality; videoActive?: boolean }
   ): Promise<void> {
     const requireMic = options?.requireMic !== false;
     // Prevent duplicate sessions while a call is already starting or active.
@@ -293,6 +309,17 @@ export class ConversationController {
     this.pendingTurnComplete = false;
     this.activeTurnId = 1;
     this.callStartedAt = Date.now();
+    this.analyticsVideoUsed = Boolean(options?.videoActive);
+    this.analyticsModality =
+      options?.modality ?? (requireMic ? (this.analyticsVideoUsed ? 'video' : 'voice') : 'text');
+    this.analyticsSession?.dispose();
+    this.analyticsSession = new SpeechAnalyticsSession(this.callStartedAt, {
+      useWorker: this.deps.analyticsUseWorker,
+    });
+    this.analyticsSession.setModalityContext({
+      mode: this.analyticsModality,
+      videoActive: this.analyticsVideoUsed,
+    });
     this.connectionStatus = 'connecting';
     this.diagnostics = {
       ...createInitialDiagnostics(),
@@ -330,6 +357,7 @@ export class ConversationController {
             if (myEpoch !== this.epoch) return;
             this.diagnostics.playbackQueueStatus = status;
             this.diagnostics.playbackActiveNodes = activeNodes;
+            this.syncAnalyticsState();
             this.emit();
           },
           onLevel: (rms) => {
@@ -347,6 +375,7 @@ export class ConversationController {
             if (myEpoch !== this.epoch) return;
             this.diagnostics.playbackQueueStatus = status;
             this.diagnostics.playbackActiveNodes = activeNodes;
+            this.syncAnalyticsState();
             this.emit();
           },
           onLevel: (rms) => {
@@ -436,7 +465,7 @@ export class ConversationController {
     };
   }
 
-  private handleMicChunk(myEpoch: number, base64Pcm: string) {
+  private handleMicChunk(myEpoch: number, base64Pcm: string, rms = 0, pcmBuffer?: ArrayBuffer) {
     if (myEpoch !== this.epoch) return;
     if (this.micMuted || !this.ws || this.ws.readyState !== 1) return;
     if (!this.diagnostics.providerReady) return;
@@ -459,7 +488,9 @@ export class ConversationController {
       })
     );
     this.diagnostics.inputChunksSent += 1;
-    // Throttle high-frequency UI updates cleanly? Actually 31fps chunk count update is light, emit directly.
+    if (pcmBuffer) {
+      this.analyticsSession?.ingestMicChunk(pcmBuffer, rms);
+    }
     this.emit();
   }
 
@@ -547,7 +578,9 @@ export class ConversationController {
             this.diagnostics.greetingLatencyMs = Date.now() - this.greetingRequestedAt;
           }
         } else if (this.userSpeechAt !== null) {
-          this.diagnostics.lastResponseLatencyMs = Date.now() - this.userSpeechAt;
+          const latency = Date.now() - this.userSpeechAt;
+          this.diagnostics.lastResponseLatencyMs = latency;
+          this.analyticsSession?.recordResponseLatency(latency);
           this.userSpeechAt = null;
         }
 
@@ -671,7 +704,7 @@ export class ConversationController {
 
     const mic = this.deps.createMicCapture
       ? this.deps.createMicCapture(ctx, {
-          onChunk: (base64Pcm) => this.handleMicChunk(myEpoch, base64Pcm),
+          onChunk: (base64Pcm, rms, pcmBuffer) => this.handleMicChunk(myEpoch, base64Pcm, rms, pcmBuffer),
           onLevel: (rms) => {
             if (myEpoch !== this.epoch) return;
             this.micLevel = rms;
@@ -683,7 +716,7 @@ export class ConversationController {
           },
         })
       : createBrowserMicCapture(ctx as unknown as AudioContext, {
-          onChunk: (base64Pcm) => this.handleMicChunk(myEpoch, base64Pcm),
+          onChunk: (base64Pcm, rms, pcmBuffer) => this.handleMicChunk(myEpoch, base64Pcm, rms, pcmBuffer),
           onLevel: (rms) => {
             if (myEpoch !== this.epoch) return;
             this.micLevel = rms;
@@ -705,6 +738,7 @@ export class ConversationController {
       }
       this.micInitialized = true;
       this.diagnostics.micPermission = 'granted';
+      this.analyticsSession?.setModalityContext({ micPermissionGranted: true });
       mic.setMuted(this.micMuted);
       if (this.diagnostics.providerReady) {
         mic.setTransmitting(true);
@@ -741,6 +775,7 @@ export class ConversationController {
     if (this.micMuted) {
       this.micLevel = 0;
     }
+    this.syncAnalyticsState();
     this.emit();
     return this.micMuted;
   }
@@ -789,8 +824,46 @@ export class ConversationController {
       })
     );
     this.diagnostics.videoFramesSent = (this.diagnostics.videoFramesSent ?? 0) + 1;
+    this.analyticsSession?.setModalityContext({ videoActive: true, mode: 'multimodal' });
     this.emit();
     return true;
+  }
+
+  setAnalyticsModality(opts: { mode?: InteractionModality; videoActive?: boolean }): void {
+    if (opts.mode) {
+      this.analyticsModality = opts.mode;
+    }
+    if (typeof opts.videoActive === 'boolean') {
+      this.analyticsVideoUsed = this.analyticsVideoUsed || opts.videoActive;
+    }
+    this.analyticsSession?.setModalityContext(opts);
+  }
+
+  finalizeAnalytics(meta: {
+    tutorId: string;
+    nativeLanguage: string;
+    participantId: string | null;
+    learnerIdPresent: boolean;
+    transcriptConsent: boolean;
+    analyticsConsent: boolean;
+    studyConsent: boolean;
+    endedAtMs?: number;
+  }): SessionAnalyticsRecord | null {
+    if (!this.analyticsSession) return null;
+    const record = this.analyticsSession.finalize({
+      sessionId: this.diagnostics.sessionId || `sess-${this.callStartedAt ?? Date.now()}`,
+      endedAtMs: meta.endedAtMs ?? Date.now(),
+      tutorId: meta.tutorId,
+      nativeLanguage: meta.nativeLanguage,
+      participantId: meta.participantId,
+      learnerIdPresent: meta.learnerIdPresent,
+      transcripts: this.transcripts,
+      transcriptConsent: meta.transcriptConsent,
+      analyticsConsent: meta.analyticsConsent,
+      studyConsent: meta.studyConsent,
+    });
+    this.analyticsSession = null;
+    return record;
   }
 
   async setSpeakerSinkId(deviceId: string): Promise<boolean> {
@@ -826,6 +899,8 @@ export class ConversationController {
 
   dispose(): void {
     this.epoch += 1;
+    this.analyticsSession?.dispose();
+    this.analyticsSession = null;
     this.cleanupResources();
     this.listeners.clear();
   }

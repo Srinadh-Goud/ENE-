@@ -6,6 +6,7 @@ import {
   type LearnerProfile,
   type TutorId,
 } from '../../shared/personalization.mjs';
+import type { SessionAnalyticsRecord } from '../analytics/types.ts';
 import type { TranscriptEntry } from '../types/voice.ts';
 
 export const LEARNER_MEMORY_STORAGE_KEY = 'ene2.learnerMemory.v1';
@@ -21,6 +22,8 @@ export interface RecordedSession {
   tutorName: string;
   status: 'completed' | 'error';
   transcripts: TranscriptEntry[];
+  analytics?: SessionAnalyticsRecord | null;
+  analyticsCloudSynced?: boolean;
 }
 
 export interface LearnerMemoryState {
@@ -29,6 +32,7 @@ export interface LearnerMemoryState {
   observations: string[];
   onboardingCompleted: boolean;
   transcriptConsent: boolean;
+  analyticsConsent: boolean;
   studyConsent: boolean;
   participantId: string;
   sessions: RecordedSession[];
@@ -69,6 +73,7 @@ export function createInitialMemoryState(): LearnerMemoryState {
     observations: [],
     onboardingCompleted: false,
     transcriptConsent: true,
+    analyticsConsent: true,
     studyConsent: false,
     participantId: generatePseudonymousParticipantId(),
     sessions: [],
@@ -95,6 +100,13 @@ function sanitizeRecordedSessions(raw: unknown): RecordedSession[] {
             (t.role === 'user' || t.role === 'tutor')
         )
       : [];
+    const sanitizedAnalytics =
+      obj.analytics &&
+      typeof obj.analytics === 'object' &&
+      typeof (obj.analytics as SessionAnalyticsRecord).analyticsSchemaVersion === 'number'
+        ? (obj.analytics as SessionAnalyticsRecord)
+        : null;
+
     valid.push({
       id: obj.id,
       startedAt: obj.startedAt,
@@ -107,6 +119,8 @@ function sanitizeRecordedSessions(raw: unknown): RecordedSession[] {
       tutorName: typeof obj.tutorName === 'string' ? obj.tutorName : tutor.name,
       status: obj.status === 'error' ? 'error' : 'completed',
       transcripts,
+      analytics: sanitizedAnalytics,
+      analyticsCloudSynced: Boolean(obj.analyticsCloudSynced),
     });
   }
   return valid.slice(0, MAX_STORED_SESSIONS);
@@ -131,6 +145,7 @@ export function loadLearnerMemory(storage: StorageLike | null = getDefaultStorag
       observations: sanitizeObservations(parsed.observations),
       onboardingCompleted: Boolean(parsed.onboardingCompleted),
       transcriptConsent: parsed.transcriptConsent !== false,
+      analyticsConsent: parsed.analyticsConsent !== false,
       studyConsent: Boolean(parsed.studyConsent),
       participantId: sanitizeParticipantId(parsed.participantId),
       sessions: sanitizeRecordedSessions(parsed.sessions),
@@ -151,6 +166,7 @@ export function saveLearnerMemory(
     observations: sanitizeObservations(state.observations),
     onboardingCompleted: Boolean(state.onboardingCompleted),
     transcriptConsent: state.transcriptConsent !== false,
+    analyticsConsent: state.analyticsConsent !== false,
     studyConsent: Boolean(state.studyConsent),
     participantId: sanitizeParticipantId(state.participantId),
     sessions: sanitizeRecordedSessions(state.sessions),
@@ -247,6 +263,8 @@ export function recordCompletedSession(
     profile: LearnerProfile;
     transcripts: TranscriptEntry[];
     status: 'completed' | 'error';
+    analytics?: SessionAnalyticsRecord | null;
+    analyticsCloudSynced?: boolean;
   },
   storage: StorageLike | null = getDefaultStorage()
 ): LearnerMemoryState {
@@ -258,6 +276,8 @@ export function recordCompletedSession(
   const storedTranscripts = current.transcriptConsent
     ? params.transcripts.map((t) => ({ ...t }))
     : [];
+  const storedAnalytics =
+    current.analyticsConsent !== false && params.analytics ? params.analytics : null;
   const session: RecordedSession = {
     id: `sess-${params.startedAtMs}`,
     startedAt: new Date(params.startedAtMs).toISOString(),
@@ -267,6 +287,8 @@ export function recordCompletedSession(
     tutorName: tutor.name,
     status: params.status,
     transcripts: storedTranscripts,
+    analytics: storedAnalytics,
+    analyticsCloudSynced: Boolean(params.analyticsCloudSynced),
   };
   return saveLearnerMemory(
     {
@@ -344,7 +366,7 @@ export function exportStudyDataJson(state: LearnerMemoryState): string {
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
-      studySchemaVersion: 1,
+      studySchemaVersion: 2,
       participantId: state.participantId,
       studyConsent: Boolean(state.studyConsent),
       nativeLanguage: state.profile.nativeLanguage,
@@ -358,6 +380,25 @@ export function exportStudyDataJson(state: LearnerMemoryState): string {
         tutorId: s.tutorId,
         status: s.status,
         recordedTurnCount: s.transcripts.length,
+        analytics: s.analytics
+          ? {
+              analyticsSchemaVersion: s.analytics.analyticsSchemaVersion,
+              interactionMode: s.analytics.interactionMode,
+              speechMeasurements: s.analytics.speechMeasurements,
+              transcriptMeasurements: {
+                learnerWordCount: s.analytics.transcriptMeasurements.learnerWordCount,
+                tutorWordCount: s.analytics.transcriptMeasurements.tutorWordCount,
+                speakingRateWpm: s.analytics.transcriptMeasurements.speakingRateWpm,
+                speakingRateReliable: s.analytics.transcriptMeasurements.speakingRateReliable,
+                multilingualOrNonLatinDetected:
+                  s.analytics.transcriptMeasurements.multilingualOrNonLatinDetected,
+                definiteFillerCount: s.analytics.transcriptMeasurements.definiteFillerCount,
+                uncertainFillerCount: s.analytics.transcriptMeasurements.uncertainFillerCount,
+              },
+              audioMeasurements: s.analytics.audioMeasurements,
+              availability: s.analytics.availability,
+            }
+          : null,
       })),
     },
     null,

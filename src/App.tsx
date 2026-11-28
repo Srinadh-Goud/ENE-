@@ -44,6 +44,7 @@ import {
   updateLearnerProfile,
   type LearnerMemoryState,
 } from './storage/learnerMemory.ts';
+import type { InteractionModality, SessionAnalyticsRecord } from './analytics/types.ts';
 import type { AppRoute } from './types/navigation.ts';
 import type { ControllerSnapshot } from './types/voice.ts';
 import { CameraController, type CameraSnapshot } from './video/cameraController.ts';
@@ -77,6 +78,11 @@ export default function App() {
   const [cameraSnap, setCameraSnap] = useState<CameraSnapshot>(() =>
     new CameraController(null).getSnapshot()
   );
+  const [latestSessionAnalytics, setLatestSessionAnalytics] = useState<{
+    record: SessionAnalyticsRecord;
+    cloudSynced: boolean;
+    ephemeralOnly: boolean;
+  } | null>(null);
 
   // Initialize single root Voice & Camera controllers
   useEffect(() => {
@@ -218,8 +224,10 @@ export default function App() {
       callProfile: LearnerProfile;
       transcripts: ControllerSnapshot['transcripts'];
       status: 'completed' | 'error';
+      analytics?: SessionAnalyticsRecord | null;
     }) => {
       const storage = authStatus === 'guest' ? window.localStorage : null;
+      const analyticsRecord = params.analytics ?? null;
       setMemory((prev) => {
         const observation = buildGenuineSessionObservation(
           params.transcripts,
@@ -234,6 +242,7 @@ export default function App() {
             profile: params.callProfile,
             transcripts: params.transcripts,
             status: params.status,
+            analytics: analyticsRecord,
           },
           storage
         );
@@ -241,13 +250,32 @@ export default function App() {
           next = appendGenuineObservation(next, observation, storage);
         }
 
+        if (analyticsRecord) {
+          setLatestSessionAnalytics({
+            record: analyticsRecord,
+            cloudSynced: false,
+            ephemeralOnly: !next.analyticsConsent,
+          });
+        }
+
         if (authStatus === 'authenticated' && session?.access_token) {
           const newest = next.sessions[0];
           if (newest && newest.id === `sess-${params.startedAtMs}`) {
             void saveRemoteSession(session.access_token, newest, {
               saveTranscripts: next.transcriptConsent,
+              saveAnalytics: next.analyticsConsent,
               observation,
-            }).catch(() => undefined);
+            })
+              .then((res) => {
+                if (res?.analyticsPersisted) {
+                  setLatestSessionAnalytics((cur) =>
+                    cur && cur.record.sessionId === analyticsRecord?.sessionId
+                      ? { ...cur, cloudSynced: true }
+                      : cur
+                  );
+                }
+              })
+              .catch(() => undefined);
           }
           if (observation) {
             void saveRemoteProfile(session.access_token, next).catch(() => undefined);
@@ -267,16 +295,40 @@ export default function App() {
     ) {
       recordedCallStartRef.current = snapshot.callStartedAt;
       const callProfile = activeCallProfileRef.current ?? memory.profile;
+      const endedAtMs = Date.now();
+      const analytics =
+        controllerRef.current?.finalizeAnalytics({
+          tutorId: callProfile.tutorId,
+          nativeLanguage: callProfile.nativeLanguage,
+          participantId: memory.participantId,
+          learnerIdPresent: authStatus === 'authenticated',
+          transcriptConsent: memory.transcriptConsent,
+          analyticsConsent: memory.analyticsConsent,
+          studyConsent: memory.studyConsent,
+          endedAtMs,
+        }) ?? null;
       persistCompletedSession({
         startedAtMs: snapshot.callStartedAt,
-        endedAtMs: Date.now(),
+        endedAtMs,
         callProfile,
         transcripts: snapshot.transcripts,
         status: 'error',
+        analytics,
       });
       activeCallProfileRef.current = null;
     }
-  }, [snapshot.state, snapshot.callStartedAt, snapshot.transcripts, memory.profile, persistCompletedSession]);
+  }, [
+    snapshot.state,
+    snapshot.callStartedAt,
+    snapshot.transcripts,
+    memory.profile,
+    memory.participantId,
+    memory.transcriptConsent,
+    memory.analyticsConsent,
+    memory.studyConsent,
+    authStatus,
+    persistCompletedSession,
+  ]);
 
   const syncMemoryUpdate = (updater: (prev: LearnerMemoryState) => LearnerMemoryState) => {
     setMemory((prev) => {
@@ -299,7 +351,11 @@ export default function App() {
     setRoute(targetRoute);
   };
 
-  const handleStartCall = (options?: { requireMic?: boolean }) => {
+  const handleStartCall = (options?: {
+    requireMic?: boolean;
+    modality?: InteractionModality;
+    videoActive?: boolean;
+  }) => {
     if (authStatus === 'unauthenticated') {
       setAuthViewMode('login');
       setRoute('auth');
@@ -312,6 +368,7 @@ export default function App() {
     const callProfile = { ...memory.profile };
     activeCallProfileRef.current = callProfile;
     recordedCallStartRef.current = null;
+    setLatestSessionAnalytics(null);
     setRoute('live');
     void controllerRef.current?.startCall(
       {
@@ -321,7 +378,10 @@ export default function App() {
       authStatus === 'authenticated' && session?.access_token
         ? { mode: 'authenticated', authToken: session.access_token }
         : { mode: 'guest' },
-      options
+      {
+        ...options,
+        videoActive: options?.videoActive ?? cameraSnap.status === 'active',
+      }
     );
   };
 
@@ -329,19 +389,33 @@ export default function App() {
     const current = controllerRef.current?.getSnapshot() ?? snapshot;
     const callProfile = activeCallProfileRef.current ?? memory.profile;
     const startedAtMs = current.callStartedAt ?? Date.now();
+    const endedAtMs = Date.now();
 
     cameraRef.current?.disableCamera();
     controllerRef.current?.endCall();
+    const endedSnapshot = controllerRef.current?.getSnapshot() ?? current;
+    const analytics =
+      controllerRef.current?.finalizeAnalytics({
+        tutorId: callProfile.tutorId,
+        nativeLanguage: callProfile.nativeLanguage,
+        participantId: memory.participantId,
+        learnerIdPresent: authStatus === 'authenticated',
+        transcriptConsent: memory.transcriptConsent,
+        analyticsConsent: memory.analyticsConsent,
+        studyConsent: memory.studyConsent,
+        endedAtMs,
+      }) ?? null;
     activeCallProfileRef.current = null;
 
     if (recordedCallStartRef.current !== startedAtMs) {
       recordedCallStartRef.current = startedAtMs;
       persistCompletedSession({
         startedAtMs,
-        endedAtMs: Date.now(),
+        endedAtMs,
         callProfile,
-        transcripts: current.transcripts,
+        transcripts: endedSnapshot.transcripts,
         status: 'completed',
+        analytics,
       });
     }
   };
@@ -356,6 +430,7 @@ export default function App() {
     }
     setSession(null);
     setAuthStatus('unauthenticated');
+    setLatestSessionAnalytics(null);
     setMemory(createInitialMemoryState());
     setAuthViewMode('login');
     setRoute('auth');
@@ -502,6 +577,9 @@ export default function App() {
           isCallActive={isCallActive}
           activeCallProfile={activeCallProfileRef.current}
           storedProfile={memory.profile}
+          latestAnalytics={latestSessionAnalytics}
+          onDismissLatestAnalytics={() => setLatestSessionAnalytics(null)}
+          onAnalyticsModalityChange={(opts) => controllerRef.current?.setAnalyticsModality(opts)}
           onStartCall={handleStartCall}
           onEndCall={handleEndCall}
           onToggleMute={() => controllerRef.current?.toggleMute()}
@@ -555,6 +633,9 @@ export default function App() {
           onUpdateProfile={(patch) => syncMemoryUpdate((prev) => updateLearnerProfile(prev, patch, null))}
           onToggleTranscriptConsent={(consent) =>
             syncMemoryUpdate((prev) => ({ ...prev, transcriptConsent: consent }))
+          }
+          onToggleAnalyticsConsent={(consent) =>
+            syncMemoryUpdate((prev) => ({ ...prev, analyticsConsent: consent }))
           }
           onToggleStudyConsent={(consent) =>
             syncMemoryUpdate((prev) => ({ ...prev, studyConsent: consent }))

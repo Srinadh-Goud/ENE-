@@ -2,7 +2,7 @@ import type { MicPermissionState } from '../types/voice.ts';
 import { bytesToBase64 } from './pcmCodec.ts';
 
 export interface MicCaptureCallbacks {
-  onChunk: (base64Pcm: string, rms: number) => void;
+  onChunk: (base64Pcm: string, rms: number, pcmBuffer?: ArrayBuffer) => void;
   onLevel?: (rms: number) => void;
   onError?: (err: Error) => void;
 }
@@ -122,7 +122,7 @@ export function createBrowserMicCapture(
       callbacks.onLevel?.(rms);
       if (!transmitting) return;
       const base64 = bytesToBase64(new Uint8Array(pcmBuffer));
-      callbacks.onChunk(base64, rms);
+      callbacks.onChunk(base64, rms, pcmBuffer);
     };
 
     sourceNode.connect(workletNode);

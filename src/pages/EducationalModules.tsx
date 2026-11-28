@@ -286,12 +286,25 @@ export function ProgressAnalyticsPage({ memory }: { memory: LearnerMemoryState }
   const mins = Math.floor(totalSeconds / 60);
   const secs = totalSeconds % 60;
 
+  const sessionsWithAnalytics = memory.sessions.filter((s) => s.analytics);
+  const measuredSpeakingSeconds = sessionsWithAnalytics.reduce(
+    (acc, s) => acc + (s.analytics?.speechMeasurements.learnerSpeakingSeconds ?? 0),
+    0
+  );
+  const wpmSamples = sessionsWithAnalytics
+    .map((s) => s.analytics?.transcriptMeasurements.speakingRateWpm)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const avgWpm =
+    wpmSamples.length > 0
+      ? Math.round((wpmSamples.reduce((a, b) => a + b, 0) / wpmSamples.length) * 10) / 10
+      : null;
+
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Progress Analytics"
         subtitle="Calculated strictly from your actual stored sessions—never fabricated streaks or scores."
-        action={<Badge tone="cyan">Measured Local Data</Badge>}
+        action={<Badge tone="cyan">Measured Session Data</Badge>}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -306,13 +319,20 @@ export function ProgressAnalyticsPage({ memory }: { memory: LearnerMemoryState }
           <p className="mt-2 font-editorial text-3xl font-semibold text-[#172335]">
             {mins}m {secs}s
           </p>
-          <p className="mt-1 text-[11px] text-[#657080]">Measured active call time</p>
+          <p className="mt-1 text-[11px] text-[#657080]">
+            Learner speaking time:{' '}
+            {sessionsWithAnalytics.length > 0
+              ? `${measuredSpeakingSeconds.toFixed(1)}s`
+              : 'Unavailable'}
+          </p>
         </Card>
 
         <Card className="p-5">
           <p className="text-xs text-[#657080]">Captured Transcript Turns</p>
           <p className="mt-2 font-editorial text-3xl font-semibold text-[#172335]">{totalTurns}</p>
-          <p className="mt-1 text-[11px] text-[#657080]">User & tutor turns stored</p>
+          <p className="mt-1 text-[11px] text-[#657080]">
+            Avg speaking rate: {avgWpm !== null ? `${avgWpm} WPM` : 'Unavailable'}
+          </p>
         </Card>
 
         <Card className="p-5">
@@ -321,7 +341,7 @@ export function ProgressAnalyticsPage({ memory }: { memory: LearnerMemoryState }
             <PhaseEBadge />
           </div>
           <p className="mt-2 font-editorial text-3xl font-semibold text-[#657080]">—</p>
-          <p className="mt-1 text-[11px] text-[#657080]">Available after Phase E extraction</p>
+          <p className="mt-1 text-[11px] text-[#657080]">Available after Phase E2 extraction</p>
         </Card>
       </div>
 

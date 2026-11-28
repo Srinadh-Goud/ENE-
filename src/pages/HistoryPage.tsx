@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SessionAnalyticsCard } from '../components/analytics/SessionAnalyticsCard.tsx';
 import { HistoryIcon, PhoneIcon, TrashIcon } from '../components/ui/Icons.tsx';
 import {
   Badge,
@@ -104,7 +105,14 @@ export function HistoryPage({
                 </div>
 
                 {isOpen && (
-                  <div className="border-t border-[#E0DCD5] bg-[#F9F7F3] px-5 py-4">
+                  <div className="space-y-4 border-t border-[#E0DCD5] bg-[#F9F7F3] px-5 py-4">
+                    {session.analytics && (
+                      <SessionAnalyticsCard
+                        analytics={session.analytics}
+                        cloudSynced={session.analyticsCloudSynced}
+                        compact
+                      />
+                    )}
                     {session.transcripts.length === 0 ? (
                       <p className="text-xs text-[#657080]">
                         No speech transcription lines were captured in this session.

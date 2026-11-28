@@ -51,13 +51,15 @@ export async function fetchRemoteSessions(accessToken: string): Promise<Recorded
 export async function saveRemoteSession(
   accessToken: string,
   session: RecordedSession,
-  options: { saveTranscripts: boolean; observation?: string | null }
-): Promise<void> {
-  await authFetch('/api/sessions', accessToken, {
+  options: { saveTranscripts: boolean; saveAnalytics?: boolean; observation?: string | null }
+): Promise<{ saved?: boolean; analyticsPersisted?: boolean }> {
+  return authFetch('/api/sessions', accessToken, {
     method: 'POST',
     body: JSON.stringify({
       ...session,
       saveTranscripts: options.saveTranscripts,
+      saveAnalytics: options.saveAnalytics !== false,
+      analytics: options.saveAnalytics !== false ? session.analytics ?? null : null,
       observation: options.observation ?? null,
     }),
   });
@@ -97,6 +99,7 @@ export function resolveAuthenticatedMemory(
         observations: remoteProfile.observations,
         onboardingCompleted: true,
         transcriptConsent: remoteProfile.transcriptConsent,
+        analyticsConsent: guestLocal.analyticsConsent,
         studyConsent: false,
         participantId: generatePseudonymousParticipantId(),
         sessions: remoteSessions,
@@ -121,6 +124,7 @@ export function resolveAuthenticatedMemory(
       observations: guestLocal.observations,
       onboardingCompleted: guestLocal.onboardingCompleted,
       transcriptConsent: guestLocal.transcriptConsent,
+      analyticsConsent: guestLocal.analyticsConsent,
       studyConsent: guestLocal.studyConsent,
       participantId: guestLocal.participantId,
       sessions: remoteSessions.length > 0 ? remoteSessions : guestLocal.sessions,

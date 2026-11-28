@@ -37,6 +37,7 @@ interface SettingsPageProps {
   emailConfirmed: boolean;
   onUpdateProfile: (patch: Partial<LearnerProfile>) => void;
   onToggleTranscriptConsent: (consent: boolean) => void;
+  onToggleAnalyticsConsent: (consent: boolean) => void;
   onToggleStudyConsent: (consent: boolean) => void;
   onClearObservations: () => void;
   onClearHistory: () => void;
@@ -55,6 +56,7 @@ export function SettingsPage({
   emailConfirmed,
   onUpdateProfile,
   onToggleTranscriptConsent,
+  onToggleAnalyticsConsent,
   onToggleStudyConsent,
   onClearObservations,
   onClearHistory,
@@ -279,6 +281,22 @@ export function SettingsPage({
                 <span className="text-[#657080]">
                   (When unchecked, session duration metadata may save, while spoken/typed transcript
                   text and utterance notes are not stored.)
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2.5 text-[#172335]">
+              <input
+                type="checkbox"
+                checked={memory.analyticsConsent}
+                onChange={(e) => onToggleAnalyticsConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#007D80]"
+              />
+              <span>
+                <strong>Save speech analytics metrics</strong>{' '}
+                <span className="text-[#657080]">
+                  (Stores timing, turn counts, pause metrics, speaking rate, and pitch summary on
+                  your sessions. Raw audio and camera video are never stored.)
                 </span>
               </span>
             </label>
