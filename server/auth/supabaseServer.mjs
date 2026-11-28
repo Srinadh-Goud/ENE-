@@ -120,6 +120,7 @@ export function createSupabaseAuthHelper(deps = {}) {
         interests: data.interests,
         tutorId: data.preferred_tutor_id,
         correctionMode: data.correction_mode,
+        bilingualMode: data.bilingual_mode,
       }),
       onboardingCompleted: Boolean(data.onboarding_completed),
       transcriptConsent: data.transcript_consent !== false,
@@ -141,15 +142,29 @@ export function createSupabaseAuthHelper(deps = {}) {
       interests: cleanProfile.interests,
       preferred_tutor_id: cleanProfile.tutorId,
       correction_mode: cleanProfile.correctionMode,
+      bilingual_mode: cleanProfile.bilingualMode,
       onboarding_completed: Boolean(payload?.onboardingCompleted),
       transcript_consent: payload?.transcriptConsent !== false,
       observations,
       updated_at: new Date().toISOString(),
     };
 
-    const { error } = await userClient
+    let { error } = await userClient
       .from('learner_profiles')
       .upsert(row, { onConflict: 'user_id' });
+
+    if (
+      error &&
+      (error.code === '42703' ||
+        error.code === 'PGRST204' ||
+        String(error.message || '').includes('bilingual_mode'))
+    ) {
+      const legacyRow = { ...row };
+      delete legacyRow.bilingual_mode;
+      ({ error } = await userClient
+        .from('learner_profiles')
+        .upsert(legacyRow, { onConflict: 'user_id' }));
+    }
 
     if (error) {
       throw new AuthError(500, 'PROFILE_WRITE_ERROR', error.message);
@@ -323,6 +338,12 @@ export function createSupabaseAuthHelper(deps = {}) {
     await userClient.from('vocabulary_records').delete().eq('user_id', userId);
     await userClient.from('grammar_mistake_records').delete().eq('user_id', userId);
     await userClient.from('grammar_exercise_attempts').delete().eq('user_id', userId);
+    await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
+    await userClient.from('pronunciation_practice_attempts').delete().eq('user_id', userId);
+    await userClient.from('learner_practice_state').delete().eq('user_id', userId);
+    await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
+    await userClient.from('pronunciation_practice_attempts').delete().eq('user_id', userId);
+    await userClient.from('learner_practice_state').delete().eq('user_id', userId);
     await userClient.from('learner_learning_state').delete().eq('user_id', userId);
     await userClient.from('session_feedback').delete().eq('user_id', userId);
     await userClient.from('learning_progress').delete().eq('user_id', userId);
@@ -615,6 +636,198 @@ export function createSupabaseAuthHelper(deps = {}) {
     }
   };
 
+  const getPracticeState = async (userClient, userId) => {
+    try {
+      const [metaRes, bridgeRes, pronRes] = await Promise.all([
+        userClient.from('learner_practice_state').select('*').eq('user_id', userId).maybeSingle(),
+        userClient
+          .from('bridge_practice_records')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(40),
+        userClient
+          .from('pronunciation_practice_attempts')
+          .select('*')
+          .eq('user_id', userId)
+          .order('attempted_at', { ascending: false })
+          .limit(50),
+      ]);
+
+      if (metaRes.error || bridgeRes.error || pronRes.error) {
+        return { cloudReady: false, state: null };
+      }
+
+      const bridgeHistory = (bridgeRes.data || []).map((r) => ({
+        id: String(r.id),
+        sourceLanguage: r.source_language || 'Telugu',
+        bilingualMode: r.bilingual_mode || 'balanced_bilingual',
+        inputModality: r.input_modality === 'voice' ? 'voice' : 'text',
+        originalExpression: r.original_thought || null,
+        naturalEnglish: r.natural_english || r.simple_english || '',
+        recognizedAttempt: r.spoken_attempt ?? null,
+        semanticMatch:
+          typeof r.semantically_equivalent === 'boolean' ? r.semantically_equivalent : null,
+        practicedAt: r.created_at,
+        analyticsDurationSeconds: null,
+        cloudSynced: true,
+      }));
+
+      const pronunciationHistory = (pronRes.data || []).map((p) => ({
+        id: String(p.id),
+        targetText: String(p.target_text || ''),
+        category: String(p.category || 'practical'),
+        recognizedTranscript: p.recognized_transcript || null,
+        alignment: null,
+        recognitionAvailable: Boolean(p.recognized_transcript),
+        assessmentMethod: 'recognition_word_alignment',
+        attemptDurationSeconds: Number(p.speech_metrics?.speakingDurationSeconds || 0),
+        speakingDurationSeconds: p.speech_metrics?.speakingDurationSeconds ?? null,
+        pitchSummary: p.speech_metrics?.pitchQuality
+          ? {
+              pitchMeanHz: p.speech_metrics?.pitchMeanHz ?? null,
+              pitchQuality: p.speech_metrics.pitchQuality,
+            }
+          : null,
+        analyticsSnapshot: null,
+        practicedAt: p.attempted_at,
+        cloudSynced: true,
+      }));
+
+      const mismatches = Array.isArray(metaRes.data?.recent_mismatch_words)
+        ? metaRes.data.recent_mismatch_words
+            .filter((item) => item && typeof item.word === 'string')
+            .map((item) => ({
+              word: String(item.word),
+              count: Number(item.count || 1),
+              lastSeenAt: String(item.lastSeenAt || new Date().toISOString()),
+              note: String(item.note || 'Recognition word mismatch'),
+            }))
+        : [];
+
+      return {
+        cloudReady: true,
+        state: {
+          version: 1,
+          bridgeHistory,
+          pronunciationHistory,
+          recognitionMismatches: mismatches,
+          updatedAt: metaRes.data?.updated_at || new Date().toISOString(),
+        },
+      };
+    } catch {
+      return { cloudReady: false, state: null };
+    }
+  };
+
+  const savePracticeState = async (userClient, userId, payload) => {
+    try {
+      const state = payload?.state || {};
+      const consent = payload?.educationalMemoryConsent !== false;
+      const bridgeList = Array.isArray(state.bridgeHistory) ? state.bridgeHistory : [];
+      const pronList = Array.isArray(state.pronunciationHistory) ? state.pronunciationHistory : [];
+      const mismatchList = Array.isArray(state.recognitionMismatches) ? state.recognitionMismatches : [];
+
+      const metaRes = await userClient.from('learner_practice_state').upsert(
+        {
+          user_id: userId,
+          bridge_saved_count: bridgeList.length,
+          recent_mismatch_words: consent ? mismatchList.slice(0, 20) : [],
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+      if (metaRes.error) {
+        return { cloudSynced: false, error: metaRes.error.message };
+      }
+
+      if (!consent) {
+        return { cloudSynced: true };
+      }
+
+      const bridgeRows = bridgeList.slice(0, 40).map((b) => ({
+        id: String(b.id).slice(0, 90),
+        user_id: userId,
+        source_language: String(b.sourceLanguage || 'Telugu').slice(0, 40),
+        input_modality: b.inputModality === 'voice' ? 'voice' : 'text',
+        original_thought: String(b.originalExpression || '').slice(0, 400),
+        intended_meaning: String(b.naturalEnglish || '').slice(0, 320),
+        simple_english: String(b.naturalEnglish || '').slice(0, 320),
+        natural_english: String(b.naturalEnglish || '').slice(0, 320),
+        professional_english: String(b.naturalEnglish || '').slice(0, 320),
+        spoken_attempt: b.recognizedAttempt ? String(b.recognizedAttempt).slice(0, 320) : null,
+        semantically_equivalent:
+          typeof b.semanticMatch === 'boolean' ? b.semanticMatch : null,
+        bilingual_mode: String(b.bilingualMode || 'balanced_bilingual').slice(0, 40),
+        created_at: b.practicedAt || new Date().toISOString(),
+      }));
+
+      if (bridgeRows.length === 0) {
+        await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
+      } else {
+        const bUpsert = await userClient
+          .from('bridge_practice_records')
+          .upsert(bridgeRows, { onConflict: 'id' });
+        if (bUpsert.error) {
+          return { cloudSynced: false, error: bUpsert.error.message };
+        }
+      }
+
+      const pronRows = pronList
+        .slice(0, 50)
+        .map((p) => ({
+          id: String(p.id).slice(0, 90),
+          user_id: userId,
+          item_id: String(p.targetText || 'custom').slice(0, 80).toLowerCase(),
+          category: String(p.category || 'practical').slice(0, 60),
+          target_text: String(p.targetText || '').slice(0, 320),
+          recognized_transcript: String(p.recognizedTranscript || '').slice(0, 320),
+          alignment_status: String(p.alignment?.assessmentStatus || 'partial').slice(0, 40),
+          mismatched_words: Array.isArray(p.alignment?.missingWords)
+            ? p.alignment.missingWords.slice(0, 20)
+            : [],
+          speech_metrics: {
+            speakingDurationSeconds: p.speakingDurationSeconds ?? null,
+            pitchMeanHz: p.pitchSummary?.pitchMeanHz ?? null,
+            pitchQuality: p.pitchSummary?.pitchQuality ?? null,
+          },
+          attempted_at: p.practicedAt || new Date().toISOString(),
+        }));
+
+      if (pronRows.length === 0) {
+        await userClient.from('pronunciation_practice_attempts').delete().eq('user_id', userId);
+      } else {
+        const pUpsert = await userClient
+          .from('pronunciation_practice_attempts')
+          .upsert(pronRows, { onConflict: 'id' });
+        if (pUpsert.error) {
+          return { cloudSynced: false, error: pUpsert.error.message };
+        }
+      }
+
+      return { cloudSynced: true };
+    } catch (err) {
+      return { cloudSynced: false, error: err instanceof Error ? err.message : 'Sync unavailable' };
+    }
+  };
+
+  const clearPracticeState = async (userClient, userId, scope = 'all') => {
+    try {
+      if (scope === 'bridge' || scope === 'all') {
+        await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
+      }
+      if (scope === 'pronunciation' || scope === 'all') {
+        await userClient.from('pronunciation_practice_attempts').delete().eq('user_id', userId);
+      }
+      if (scope === 'all') {
+        await userClient.from('learner_practice_state').delete().eq('user_id', userId);
+      }
+      return { cleared: true };
+    } catch {
+      return { cleared: false };
+    }
+  };
+
   return {
     env,
     verifyToken,
@@ -626,6 +839,9 @@ export function createSupabaseAuthHelper(deps = {}) {
     getLearningState,
     saveLearningState,
     clearLearningState,
+    getPracticeState,
+    savePracticeState,
+    clearPracticeState,
     deleteSession,
     deleteAllSessions,
     deleteAccount,

@@ -5,6 +5,7 @@ export type EnglishLevelId = 'Beginner' | 'Intermediate' | 'Advanced';
 export type CorrectionModeId = 'conversation_first' | 'balanced' | 'intensive';
 
 export type TutorId = 'maya' | 'anand' | 'alex' | 'sofia';
+export type BilingualModeId = 'native_supported' | 'balanced_bilingual' | 'english_immersion';
 
 export interface LearnerProfile {
   learnerName: string;
@@ -14,6 +15,7 @@ export interface LearnerProfile {
   learningGoal: string;
   interests: string;
   correctionMode: CorrectionModeId;
+  bilingualMode?: BilingualModeId;
   tutorId: TutorId;
 }
 

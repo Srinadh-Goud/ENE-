@@ -11,14 +11,17 @@ import {
 import { getTutorProfile, type LearnerProfile } from '../shared/personalization.mjs';
 import {
   clearRemoteLearningState,
+  clearRemotePracticeState,
   clearRemoteSessions,
   deleteRemoteAccount,
   deleteRemoteSession,
   fetchRemoteLearningState,
+  fetchRemotePracticeState,
   fetchRemoteProfile,
   fetchRemoteSessions,
   resolveAuthenticatedMemory,
   saveRemoteLearningState,
+  saveRemotePracticeState,
   saveRemoteProfile,
   saveRemoteSession,
 } from './auth/accountApi.ts';
@@ -27,9 +30,7 @@ import { supabase } from './lib/supabaseClient.ts';
 import { AuthPage, type AuthViewMode } from './pages/AuthPage.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import {
-  NativeBridgePage,
   ProgressAnalyticsPage,
-  PronunciationLabPage,
   RoleplayStudioPage,
 } from './pages/EducationalModules.tsx';
 import { GrammarStudioPage } from './pages/GrammarStudioPage.tsx';
@@ -37,7 +38,9 @@ import { HistoryPage } from './pages/HistoryPage.tsx';
 import { LandingPage } from './pages/LandingPage.tsx';
 import { LiveRoomPage } from './pages/LiveRoomPage.tsx';
 import { MistakeMemoryPage } from './pages/MistakeMemoryPage.tsx';
+import { NativeBridgePage } from './pages/NativeBridgePage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
+import { PronunciationLabPage } from './pages/PronunciationLabPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { VocabularyVaultPage } from './pages/VocabularyVaultPage.tsx';
 import {
@@ -46,6 +49,15 @@ import {
   saveLocalLearningMemory,
 } from './learning/learningStorage.ts';
 import type { LearningMemoryState } from './learning/types.ts';
+import {
+  appendBridgePracticeRecord,
+  appendPronunciationAttempt,
+  clearE4PracticeStorage,
+  createInitialE4PracticeState,
+  loadE4PracticeState,
+  saveE4PracticeState,
+} from './practice/practiceStorage.ts';
+import type { BilingualModeId, E4PracticeMemoryState } from './practice/types.ts';
 import {
   appendGenuineObservation,
   attachFeedbackToSession,
@@ -92,6 +104,9 @@ export default function App() {
   const [memory, setMemory] = useState<LearnerMemoryState>(() => loadLearnerMemory());
   const [learningMemory, setLearningMemory] = useState<LearningMemoryState>(() =>
     loadLocalLearningMemory()
+  );
+  const [e4PracticeMemory, setE4PracticeMemory] = useState<E4PracticeMemoryState>(() =>
+    loadE4PracticeState()
   );
   const [grammarFocusTopicId, setGrammarFocusTopicId] = useState<string | null>(null);
   const [route, setRoute] = useState<AppRoute>('landing');
@@ -154,10 +169,14 @@ export default function App() {
       '';
 
     try {
-      const [remoteProfile, remoteSessions, remoteLearning] = await Promise.all([
+      const [remoteProfile, remoteSessions, remoteLearning, remotePractice] = await Promise.all([
         fetchRemoteProfile(nextSession.access_token).catch(() => null),
         fetchRemoteSessions(nextSession.access_token).catch(() => []),
         fetchRemoteLearningState(nextSession.access_token).catch(() => ({
+          cloudReady: false,
+          state: null,
+        })),
+        fetchRemotePracticeState(nextSession.access_token).catch(() => ({
           cloudReady: false,
           state: null,
         })),
@@ -177,6 +196,12 @@ export default function App() {
         }
       } else {
         setLearningMemory(createInitialLearningMemoryState());
+      }
+
+      if (remotePractice.cloudReady && remotePractice.state) {
+        setE4PracticeMemory(remotePractice.state);
+      } else {
+        setE4PracticeMemory(createInitialE4PracticeState());
       }
 
       setMemory(resolved);
@@ -276,6 +301,29 @@ export default function App() {
         }
         if (authStatus === 'authenticated' && session?.access_token) {
           void saveRemoteLearningState(session.access_token, {
+            state: next,
+            educationalMemoryConsent: consentEnabled,
+          }).catch(() => undefined);
+        }
+        return next;
+      });
+    },
+    [authStatus, session?.access_token, memory.educationalMemoryConsent]
+  );
+
+  const syncE4PracticeUpdate = useCallback(
+    (
+      updater: (prev: E4PracticeMemoryState) => E4PracticeMemoryState,
+      consentOverride?: boolean
+    ) => {
+      const consentEnabled = consentOverride ?? memory.educationalMemoryConsent;
+      setE4PracticeMemory((prev) => {
+        const next = updater(prev);
+        if (authStatus === 'guest' && consentEnabled) {
+          saveE4PracticeState(next);
+        }
+        if (authStatus === 'authenticated' && session?.access_token) {
+          void saveRemotePracticeState(session.access_token, {
             state: next,
             educationalMemoryConsent: consentEnabled,
           }).catch(() => undefined);
@@ -580,6 +628,7 @@ export default function App() {
     setAuthStatus('guest');
     setMemory(loadLearnerMemory());
     setLearningMemory(loadLocalLearningMemory());
+    setE4PracticeMemory(loadE4PracticeState());
     setRoute(targetRoute);
   };
 
@@ -671,6 +720,7 @@ export default function App() {
     setLatestSessionFeedback(null);
     setMemory(createInitialMemoryState());
     setLearningMemory(createInitialLearningMemoryState());
+    setE4PracticeMemory(createInitialE4PracticeState());
     setAuthViewMode('login');
     setRoute('auth');
   };
@@ -684,6 +734,7 @@ export default function App() {
       const res = await deleteRemoteAccount(session.access_token);
       resetLearnerMemory();
       clearLocalLearningMemory();
+      clearE4PracticeStorage();
       sessionStorage.removeItem(GUEST_SESSION_KEY);
       if (supabase) {
         await supabase.auth.signOut().catch(() => undefined);
@@ -692,6 +743,7 @@ export default function App() {
       setAuthStatus('unauthenticated');
       setMemory(createInitialMemoryState());
       setLearningMemory(createInitialLearningMemoryState());
+      setE4PracticeMemory(createInitialE4PracticeState());
       setRoute('landing');
       return res.message;
     } catch (err) {
@@ -884,7 +936,43 @@ export default function App() {
       )}
 
       {route === 'roleplay' && <RoleplayStudioPage onStartLiveCall={() => setRoute('live')} />}
-      {route === 'bridge' && <NativeBridgePage defaultLanguage={memory.profile.nativeLanguage} />}
+      {route === 'bridge' && (
+        <NativeBridgePage
+          profile={memory.profile}
+          isCallActive={isCallActive}
+          educationalMemoryConsent={memory.educationalMemoryConsent}
+          bridgeRecords={e4PracticeMemory.bridgeHistory}
+          savedVocabulary={learningMemory.vocabulary}
+          accessToken={authMode === 'authenticated' ? session?.access_token : null}
+          onChangeBilingualMode={(bilingualMode: BilingualModeId) =>
+            syncMemoryUpdate((prev) => updateLearnerProfile(prev, { bilingualMode }, null))
+          }
+          onSaveVocabularyWord={(vocab) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              vocabulary: upsertVocabularyRecord(prev.vocabulary, {
+                wordOrExpression: vocab.wordOrExpression,
+                simpleMeaning: vocab.simpleMeaning,
+                naturalExample: vocab.naturalExample,
+                nativeLanguageMeaning: vocab.nativeLanguageMeaning,
+                usageExplanation: vocab.usageExplanation,
+                category: vocab.category,
+                sourceType: 'manual',
+                proficiencyFit: memory.profile.englishLevel,
+              }),
+            }))
+          }
+          onSaveBridgeRecord={(record) =>
+            syncE4PracticeUpdate((prev) => appendBridgePracticeRecord(prev, record))
+          }
+          onClearBridgeRecords={() => {
+            syncE4PracticeUpdate((prev) => ({ ...prev, bridgeHistory: [] }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void clearRemotePracticeState(session.access_token, 'bridge').catch(() => undefined);
+            }
+          }}
+        />
+      )}
       {route === 'grammar' && (
         <GrammarStudioPage
           profile={memory.profile}
@@ -933,7 +1021,32 @@ export default function App() {
           }
         />
       )}
-      {route === 'pronunciation' && <PronunciationLabPage />}
+      {route === 'pronunciation' && (
+        <PronunciationLabPage
+          profile={memory.profile}
+          isCallActive={isCallActive}
+          educationalMemoryConsent={memory.educationalMemoryConsent}
+          vocabulary={learningMemory.vocabulary}
+          recentMismatchWords={e4PracticeMemory.recognitionMismatches.map((m) => m.word)}
+          attempts={e4PracticeMemory.pronunciationHistory}
+          accessToken={authMode === 'authenticated' ? session?.access_token : null}
+          onSaveAttempt={(attempt) =>
+            syncE4PracticeUpdate((prev) => appendPronunciationAttempt(prev, attempt))
+          }
+          onClearAttempts={() => {
+            syncE4PracticeUpdate((prev) => ({
+              ...prev,
+              pronunciationHistory: [],
+              recognitionMismatches: [],
+            }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void clearRemotePracticeState(session.access_token, 'pronunciation').catch(
+                () => undefined
+              );
+            }
+          }}
+        />
+      )}
       {route === 'mistakes' && (
         <MistakeMemoryPage
           mistakes={learningMemory.mistakes}
@@ -1032,6 +1145,9 @@ export default function App() {
         <SettingsPage
           memory={memory}
           learningMemory={learningMemory}
+          practiceCount={
+            e4PracticeMemory.bridgeHistory.length + e4PracticeMemory.pronunciationHistory.length
+          }
           isCallActive={isCallActive}
           authMode={authMode}
           userEmail={session?.user?.email ?? null}
@@ -1051,6 +1167,10 @@ export default function App() {
             if (authMode === 'authenticated' && session?.access_token) {
               void saveRemoteLearningState(session.access_token, {
                 state: learningMemory,
+                educationalMemoryConsent: consent,
+              }).catch(() => undefined);
+              void saveRemotePracticeState(session.access_token, {
+                state: e4PracticeMemory,
                 educationalMemoryConsent: consent,
               }).catch(() => undefined);
             }
@@ -1077,9 +1197,18 @@ export default function App() {
               void clearRemoteLearningState(session.access_token, 'mistakes').catch(() => undefined);
             }
           }}
+          onClearPracticeHistory={() => {
+            clearE4PracticeStorage();
+            setE4PracticeMemory(createInitialE4PracticeState());
+            if (authMode === 'authenticated' && session?.access_token) {
+              void clearRemotePracticeState(session.access_token, 'all').catch(() => undefined);
+            }
+          }}
           onResetAll={() => {
             setMemory(resetLearnerMemory());
             setLearningMemory(clearLocalLearningMemory());
+            clearE4PracticeStorage();
+            setE4PracticeMemory(createInitialE4PracticeState());
           }}
           onRerunOnboarding={() => setRoute('onboarding')}
           onSignOut={() => void handleSignOut()}

@@ -11,6 +11,7 @@ import {
   type NativeLanguage,
   type TutorId,
 } from '../../shared/personalization.mjs';
+import { BILINGUAL_MODES } from '../../shared/pronunciationAndBridge.mjs';
 import { TutorGrid } from '../components/TutorGrid.tsx';
 import { ShieldIcon } from '../components/ui/Icons.tsx';
 import {
@@ -24,6 +25,7 @@ import {
   TextInput,
 } from '../components/ui/Primitives.tsx';
 import type { LearningMemoryState } from '../learning/types.ts';
+import type { BilingualModeId } from '../practice/types.ts';
 import {
   exportLearnerDataJson,
   exportStudyDataJson,
@@ -33,6 +35,7 @@ import {
 interface SettingsPageProps {
   memory: LearnerMemoryState;
   learningMemory: LearningMemoryState;
+  practiceCount?: number;
   isCallActive: boolean;
   authMode: 'guest' | 'authenticated';
   userEmail: string | null;
@@ -47,6 +50,7 @@ interface SettingsPageProps {
   onClearHistory: () => void;
   onClearVocabulary: () => void;
   onClearMistakes: () => void;
+  onClearPracticeHistory?: () => void;
   onResetAll: () => void;
   onRerunOnboarding: () => void;
   onSignOut: () => void;
@@ -57,6 +61,7 @@ interface SettingsPageProps {
 export function SettingsPage({
   memory,
   learningMemory,
+  practiceCount = 0,
   isCallActive,
   authMode,
   userEmail,
@@ -71,6 +76,7 @@ export function SettingsPage({
   onClearHistory,
   onClearVocabulary,
   onClearMistakes,
+  onClearPracticeHistory,
   onResetAll,
   onRerunOnboarding,
   onSignOut,
@@ -187,6 +193,19 @@ export function SettingsPage({
               {CORRECTION_MODES.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
+                </option>
+              ))}
+            </SelectInput>
+          </FieldLabel>
+
+          <FieldLabel label="Progressive Bilingual Support Mode">
+            <SelectInput
+              value={memory.profile.bilingualMode || 'balanced_bilingual'}
+              onChange={(e) => onUpdateProfile({ bilingualMode: e.target.value as BilingualModeId })}
+            >
+              {BILINGUAL_MODES.map((bm) => (
+                <option key={bm.id} value={bm.id}>
+                  {bm.label}
                 </option>
               ))}
             </SelectInput>
@@ -389,6 +408,11 @@ export function SettingsPage({
             {learningMemory.mistakes.length > 0 && (
               <Button variant="secondary" size="sm" onClick={onClearMistakes}>
                 Clear Mistake Memory
+              </Button>
+            )}
+            {practiceCount > 0 && onClearPracticeHistory && (
+              <Button variant="secondary" size="sm" onClick={onClearPracticeHistory}>
+                Clear Bridge & Pronunciation History
               </Button>
             )}
             {memory.observations.length > 0 && (

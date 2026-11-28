@@ -125,6 +125,7 @@ export const DEFAULT_LEARNER_PROFILE = {
   learningGoal: 'Everyday fluency & confidence',
   interests: '',
   correctionMode: 'balanced',
+  bilingualMode: 'balanced_bilingual',
   tutorId: 'maya',
 };
 
@@ -169,6 +170,12 @@ export function sanitizeLearnerProfile(rawProfile) {
     ? input.confidenceLevel
     : DEFAULT_LEARNER_PROFILE.confidenceLevel;
 
+  const bilingualMode = ['native_supported', 'balanced_bilingual', 'english_immersion'].includes(
+    input.bilingualMode
+  )
+    ? input.bilingualMode
+    : DEFAULT_LEARNER_PROFILE.bilingualMode;
+
   return {
     learnerName: sanitizeShortText(input.learnerName, 50, ''),
     nativeLanguage,
@@ -177,6 +184,7 @@ export function sanitizeLearnerProfile(rawProfile) {
     learningGoal: sanitizeShortText(input.learningGoal, 140, DEFAULT_LEARNER_PROFILE.learningGoal),
     interests: sanitizeShortText(input.interests, 160, ''),
     correctionMode,
+    bilingualMode,
     tutorId,
   };
 }
@@ -228,8 +236,15 @@ export function buildTutorSystemInstruction(
   ].filter((line) => line !== null);
 
   if (profile.nativeLanguage !== 'English') {
+    const modeNote =
+      profile.bilingualMode === 'native_supported'
+        ? `Mode (Native-Language Supported): Provide brief ${profile.nativeLanguage} explanations when introducing helpful expressions or answering doubts, while keeping conversation moving.`
+        : profile.bilingualMode === 'english_immersion'
+          ? `Mode (English Immersion): Stay primarily in natural English and switch to ${profile.nativeLanguage} only when the learner explicitly asks for clarification.`
+          : `Mode (Balanced Bilingual): Encourage English naturally while allowing seamless switching to ${profile.nativeLanguage} whenever they cannot find an English word, then return to English gently.`;
+
     lines.push(
-      `- Multilingual support (${profile.nativeLanguage}): Allow natural code-switching between English and ${profile.nativeLanguage}. When the learner mixes ${profile.nativeLanguage} words or struggles to express a thought, understand what they mean, share a natural English expression, explain briefly in ${profile.nativeLanguage} when helpful, and continue the conversation.`
+      `- Multilingual support (${profile.nativeLanguage}): Understand mixed ${profile.nativeLanguage}-English and intentional code-switching without treating it as a grammar mistake. Do not translate every sentence unless asked. ${modeNote}`
     );
   }
 

@@ -1,5 +1,6 @@
 import type { LearnerProfile } from '../../shared/personalization.mjs';
 import type { LearningMemoryState } from '../learning/types.ts';
+import type { E4PracticeMemoryState } from '../practice/types.ts';
 import {
   generatePseudonymousParticipantId,
   type LearnerMemoryState,
@@ -115,6 +116,32 @@ export async function clearRemoteLearningState(
   scope: 'vocabulary' | 'mistakes' | 'all' = 'all'
 ): Promise<{ cleared: boolean }> {
   return authFetch(`/api/learning/state?scope=${encodeURIComponent(scope)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchRemotePracticeState(accessToken: string): Promise<{
+  cloudReady: boolean;
+  state: E4PracticeMemoryState | null;
+}> {
+  return authFetch('/api/practice/state', accessToken);
+}
+
+export async function saveRemotePracticeState(
+  accessToken: string,
+  payload: { state: E4PracticeMemoryState; educationalMemoryConsent: boolean }
+): Promise<{ cloudSynced: boolean; error?: string }> {
+  return authFetch('/api/practice/state', accessToken, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function clearRemotePracticeState(
+  accessToken: string,
+  scope: 'bridge' | 'pronunciation' | 'all' = 'all'
+): Promise<{ cleared: boolean }> {
+  return authFetch(`/api/practice/state?scope=${encodeURIComponent(scope)}`, accessToken, {
     method: 'DELETE',
   });
 }

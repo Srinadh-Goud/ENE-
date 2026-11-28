@@ -1,21 +1,16 @@
 import { useState } from 'react';
-import { NATIVE_LANGUAGES } from '../../shared/personalization.mjs';
 import {
   ChartIcon,
-  LanguagesIcon,
   PhoneIcon,
   TheaterIcon,
-  WaveformIcon,
 } from '../components/ui/Icons.tsx';
 import {
   Badge,
   Button,
   Card,
   EmptyState,
-  FieldLabel,
   PhaseEBadge,
   SectionHeader,
-  SelectInput,
 } from '../components/ui/Primitives.tsx';
 import type { LearningMemoryState } from '../learning/types.ts';
 import type { LearnerMemoryState } from '../storage/learnerMemory.ts';
@@ -93,91 +88,6 @@ export function RoleplayStudioPage({ onStartLiveCall }: { onStartLiveCall: () =>
           <PhoneIcon className="h-3.5 w-3.5" />
           Open Live Companion
         </Button>
-      </Card>
-    </div>
-  );
-}
-
-export function NativeBridgePage({ defaultLanguage }: { defaultLanguage: string }) {
-  const [sourceLang, setSourceLang] = useState(defaultLanguage);
-  const [thought, setThought] = useState('');
-
-  return (
-    <div className="space-y-6">
-      <SectionHeader
-        title="Native Language Bridge"
-        subtitle="Express a thought in your native language and see natural English ways to say it."
-        action={<PhaseEBadge />}
-      />
-      <PhaseENotice moduleName="Native Language Bridge" />
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card className="space-y-4 p-6">
-          <FieldLabel label="Source Language">
-            <SelectInput value={sourceLang} onChange={(e) => setSourceLang(e.target.value)}>
-              {NATIVE_LANGUAGES.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </SelectInput>
-          </FieldLabel>
-
-          <FieldLabel label={`What do you want to say in ${sourceLang}?`}>
-            <textarea
-              rows={4}
-              value={thought}
-              onChange={(e) => setThought(e.target.value)}
-              placeholder={`Type a sentence or thought in ${sourceLang} (romanized or native script)...`}
-              className="w-full rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] p-3.5 text-sm text-[#172335] placeholder-[#8A94A3] focus:border-[#007D80] focus:outline-none focus:ring-2 focus:ring-[#007D80]/15"
-            />
-          </FieldLabel>
-
-          <Button disabled>Translate & Explain (Phase E)</Button>
-        </Card>
-
-        <Card className="p-6">
-          <EmptyState
-            icon={<LanguagesIcon className="h-5 w-5" />}
-            title="AI Language Bridge awaits Phase E"
-            description="When Phase E connects the structured text endpoint, natural English phrasings, simpler alternatives, and native-language explanations will appear here."
-          />
-        </Card>
-      </div>
-    </div>
-  );
-}
-
-export function PronunciationLabPage() {
-  return (
-    <div className="space-y-6">
-      <SectionHeader
-        title="Pronunciation Lab"
-        subtitle="Practice speaking clarity with honest transcript-based word matching."
-        action={<PhaseEBadge />}
-      />
-      <PhaseENotice moduleName="Pronunciation Lab" />
-
-      <Card className="space-y-5 p-6">
-        <div className="rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-4">
-          <p className="text-xs font-medium uppercase tracking-wider text-[#657080]">
-            Practice Prompt Slot
-          </p>
-          <p className="mt-1.5 text-base font-medium text-[#172335]">
-            "Could you clarify the schedule for tomorrow’s team meeting?"
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Button disabled>Record Attempt (Phase E)</Button>
-          <Badge tone="slate">Metric: Transcript-Based Word Accuracy (unavailable until Phase E)</Badge>
-        </div>
-
-        <EmptyState
-          icon={<WaveformIcon className="h-5 w-5" />}
-          title="No pronunciation attempt recorded"
-          description="Pronunciation scoring is never fabricated without an actual microphone recording and transcript comparison."
-        />
       </Card>
     </div>
   );
