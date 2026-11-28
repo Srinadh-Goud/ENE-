@@ -500,6 +500,67 @@ export function createSupabaseAuthHelper(deps = {}) {
     }
   };
 
+  const syncKeyedRows = async (userClient, table, userId, keyColumn, rawRows) => {
+    const dedupedMap = new Map();
+    for (const r of rawRows) {
+      const k = r[keyColumn];
+      if (k && !dedupedMap.has(k)) {
+        dedupedMap.set(k, r);
+      }
+    }
+    const rows = Array.from(dedupedMap.values());
+    if (rows.length === 0) {
+      const delAll = await userClient.from(table).delete().eq('user_id', userId);
+      return { error: delAll.error || null };
+    }
+
+    const existingRes = await userClient.from(table).select(`id,${keyColumn}`).eq('user_id', userId);
+    if (existingRes.error) {
+      return { error: existingRes.error };
+    }
+
+    const existingByKey = new Map();
+    const toDeleteIds = [];
+    for (const existingRow of existingRes.data || []) {
+      const existingKey = existingRow[keyColumn];
+      if (!existingKey || !dedupedMap.has(existingKey)) {
+        toDeleteIds.push(existingRow.id);
+      } else if (!existingByKey.has(existingKey)) {
+        existingByKey.set(existingKey, existingRow.id);
+      } else {
+        toDeleteIds.push(existingRow.id);
+      }
+    }
+
+    if (toDeleteIds.length > 0) {
+      const delRemoved = await userClient.from(table).delete().eq('user_id', userId).in('id', toDeleteIds);
+      if (delRemoved.error) {
+        return { error: delRemoved.error };
+      }
+    }
+
+    const toInsert = [];
+    for (const row of rows) {
+      const existingId = existingByKey.get(row[keyColumn]);
+      if (existingId) {
+        const upd = await userClient.from(table).update(row).eq('user_id', userId).eq('id', existingId);
+        if (upd.error) {
+          return { error: upd.error };
+        }
+      } else {
+        toInsert.push(row);
+      }
+    }
+
+    if (toInsert.length > 0) {
+      const ins = await userClient.from(table).insert(toInsert);
+      if (ins.error) {
+        return { error: ins.error };
+      }
+    }
+    return { error: null };
+  };
+
   const saveLearningState = async (userClient, userId, payload) => {
     try {
       const state = payload?.state || {};
@@ -555,24 +616,9 @@ export function createSupabaseAuthHelper(deps = {}) {
         updated_at: new Date().toISOString(),
       }));
 
-      // Sync removals first so deleted words do not reappear
-      const keepMeaningKeys = vocabRows.map((r) => r.meaning_key);
-      if (keepMeaningKeys.length === 0) {
-        await userClient.from('vocabulary_records').delete().eq('user_id', userId);
-      } else {
-        const existingVocab = await userClient.from('vocabulary_records').select('id,meaning_key').eq('user_id', userId);
-        const toDeleteIds = (existingVocab.data || [])
-          .filter((row) => !keepMeaningKeys.includes(row.meaning_key))
-          .map((row) => row.id);
-        if (toDeleteIds.length > 0) {
-          await userClient.from('vocabulary_records').delete().eq('user_id', userId).in('id', toDeleteIds);
-        }
-        const vUpsert = await userClient
-          .from('vocabulary_records')
-          .upsert(vocabRows, { onConflict: 'user_id,meaning_key' });
-        if (vUpsert.error) {
-          return { cloudSynced: false, error: vUpsert.error.message };
-        }
+      const vSync = await syncKeyedRows(userClient, 'vocabulary_records', userId, 'meaning_key', vocabRows);
+      if (vSync.error) {
+        return { cloudSynced: false, error: vSync.error.message };
       }
 
       const mistakeRows = (Array.isArray(state.mistakes) ? state.mistakes : []).slice(0, 50).map((m) => ({
@@ -596,30 +642,9 @@ export function createSupabaseAuthHelper(deps = {}) {
         updated_at: new Date().toISOString(),
       }));
 
-      const keepConceptKeys = mistakeRows.map((r) => r.concept_key);
-      if (keepConceptKeys.length === 0) {
-        await userClient.from('grammar_mistake_records').delete().eq('user_id', userId);
-      } else {
-        const existingMistakes = await userClient
-          .from('grammar_mistake_records')
-          .select('id,concept_key')
-          .eq('user_id', userId);
-        const delMistakeIds = (existingMistakes.data || [])
-          .filter((row) => !keepConceptKeys.includes(row.concept_key))
-          .map((row) => row.id);
-        if (delMistakeIds.length > 0) {
-          await userClient
-            .from('grammar_mistake_records')
-            .delete()
-            .eq('user_id', userId)
-            .in('id', delMistakeIds);
-        }
-        const mUpsert = await userClient
-          .from('grammar_mistake_records')
-          .upsert(mistakeRows, { onConflict: 'user_id,concept_key' });
-        if (mUpsert.error) {
-          return { cloudSynced: false, error: mUpsert.error.message };
-        }
+      const mSync = await syncKeyedRows(userClient, 'grammar_mistake_records', userId, 'concept_key', mistakeRows);
+      if (mSync.error) {
+        return { cloudSynced: false, error: mSync.error.message };
       }
 
       const attemptRows = (Array.isArray(state.exerciseAttempts) ? state.exerciseAttempts : [])
@@ -634,7 +659,10 @@ export function createSupabaseAuthHelper(deps = {}) {
           attempted_at: a.attemptedAt || new Date().toISOString(),
         }));
       if (attemptRows.length > 0) {
-        await userClient.from('grammar_exercise_attempts').upsert(attemptRows, { onConflict: 'id' });
+        const aUpsert = await userClient.from('grammar_exercise_attempts').upsert(attemptRows, { onConflict: 'id' });
+        if (aUpsert.error) {
+          return { cloudSynced: false, error: aUpsert.error.message };
+        }
       }
 
       return { cloudSynced: true };
@@ -788,12 +816,7 @@ export function createSupabaseAuthHelper(deps = {}) {
       }));
 
       if (bridgeRows.length === 0) {
-        await userClient.from('research_assessments').delete().eq('user_id', userId);
-    await userClient.from('research_participants').delete().eq('user_id', userId);
-    await userClient.from('custom_roleplay_scenarios').delete().eq('user_id', userId);
-    await userClient.from('roleplay_sessions').delete().eq('user_id', userId);
-    await userClient.from('learner_adaptive_state').delete().eq('user_id', userId);
-    await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
+        await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
       } else {
         const bUpsert = await userClient
           .from('bridge_practice_records')

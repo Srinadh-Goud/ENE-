@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import { WebSocket } from 'ws';
-import { AuthError } from '../server/auth/supabaseServer.mjs';
+import { AuthError, createSupabaseAuthHelper } from '../server/auth/supabaseServer.mjs';
 import { createAppServer } from '../server/index.mjs';
 import { sanitizeErrorMessage } from '../server/provider/liveProbe.mjs';
 
@@ -103,4 +103,79 @@ test('Production CORS and WebSocket Origin checks enforce ALLOWED_ORIGINS safely
     else process.env.ALLOWED_ORIGINS = prevAllowed;
     await srv.closeAll();
   }
+});
+
+test('saveLearningState uses existing UUID update + insert without partial-index onConflict and savePracticeState isolates bridge deletes', async () => {
+  const deletedTables = [];
+  const updatedIds = [];
+  const insertedRows = [];
+
+  const mockClient = {
+    from(table) {
+      return {
+        upsert: async (_rows, opts) => {
+          assert.notEqual(opts?.onConflict, 'user_id,meaning_key');
+          assert.notEqual(opts?.onConflict, 'user_id,concept_key');
+          return { error: null };
+        },
+        select: () => ({
+          eq: async () => {
+            if (table === 'vocabulary_records') {
+              return { data: [{ id: 'uuid-v1', meaning_key: 'concise::clear' }], error: null };
+            }
+            return { data: [], error: null };
+          },
+        }),
+        update: () => ({
+          eq: () => ({
+            eq: async (_col, id) => {
+              updatedIds.push(id);
+              return { error: null };
+            },
+          }),
+        }),
+        insert: async (rows) => {
+          insertedRows.push({ table, count: rows.length });
+          return { error: null };
+        },
+        delete: () => ({
+          eq: () => {
+            deletedTables.push(table);
+            return {
+              error: null,
+              in: async () => ({ error: null }),
+            };
+          },
+        }),
+      };
+    },
+  };
+
+  const helper = createSupabaseAuthHelper({
+    env: { url: 'https://x.supabase.co', anonKey: 'a', serviceRoleKey: '', authConfigured: true, adminConfigured: false, googleOAuthConfigured: false },
+    createClient: () => ({}),
+  });
+
+  const learnRes = await helper.saveLearningState(mockClient, 'u-1', {
+    educationalMemoryConsent: true,
+    state: {
+      vocabulary: [
+        { wordOrExpression: 'concise', meaningKey: 'concise::clear', simpleMeaning: 'brief and clear' },
+        { wordOrExpression: 'articulate', meaningKey: 'articulate::express clearly', simpleMeaning: 'express thoughts clearly' },
+      ],
+      mistakes: [],
+      exerciseAttempts: [],
+    },
+  });
+  assert.equal(learnRes.cloudSynced, true);
+  assert.deepEqual(updatedIds, ['uuid-v1']);
+  assert.equal(insertedRows.some((r) => r.table === 'vocabulary_records' && r.count === 1), true);
+
+  deletedTables.length = 0;
+  const pracRes = await helper.savePracticeState(mockClient, 'u-1', {
+    educationalMemoryConsent: true,
+    state: { bridgeHistory: [], pronunciationHistory: [], recognitionMismatches: [] },
+  });
+  assert.equal(pracRes.cloudSynced, true);
+  assert.deepEqual(deletedTables, ['bridge_practice_records', 'pronunciation_practice_attempts']);
 });
