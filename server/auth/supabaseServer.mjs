@@ -338,9 +338,9 @@ export function createSupabaseAuthHelper(deps = {}) {
     await userClient.from('vocabulary_records').delete().eq('user_id', userId);
     await userClient.from('grammar_mistake_records').delete().eq('user_id', userId);
     await userClient.from('grammar_exercise_attempts').delete().eq('user_id', userId);
-    await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
-    await userClient.from('pronunciation_practice_attempts').delete().eq('user_id', userId);
-    await userClient.from('learner_practice_state').delete().eq('user_id', userId);
+    await userClient.from('custom_roleplay_scenarios').delete().eq('user_id', userId);
+    await userClient.from('roleplay_sessions').delete().eq('user_id', userId);
+    await userClient.from('learner_adaptive_state').delete().eq('user_id', userId);
     await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
     await userClient.from('pronunciation_practice_attempts').delete().eq('user_id', userId);
     await userClient.from('learner_practice_state').delete().eq('user_id', userId);
@@ -763,7 +763,10 @@ export function createSupabaseAuthHelper(deps = {}) {
       }));
 
       if (bridgeRows.length === 0) {
-        await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
+        await userClient.from('custom_roleplay_scenarios').delete().eq('user_id', userId);
+    await userClient.from('roleplay_sessions').delete().eq('user_id', userId);
+    await userClient.from('learner_adaptive_state').delete().eq('user_id', userId);
+    await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
       } else {
         const bUpsert = await userClient
           .from('bridge_practice_records')
@@ -828,6 +831,188 @@ export function createSupabaseAuthHelper(deps = {}) {
     }
   };
 
+  const getAdaptiveRoleplayState = async (userClient, userId) => {
+    try {
+      const [metaRes, customRes, sessionRes] = await Promise.all([
+        userClient.from('learner_adaptive_state').select('*').eq('user_id', userId).maybeSingle(),
+        userClient
+          .from('custom_roleplay_scenarios')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(30),
+        userClient
+          .from('roleplay_sessions')
+          .select('*')
+          .eq('user_id', userId)
+          .order('completed_at', { ascending: false })
+          .limit(40),
+      ]);
+
+      if (metaRes.error || customRes.error || sessionRes.error) {
+        return { cloudReady: false, state: null };
+      }
+
+      const customScenarios = (customRes.data || []).map((c) => ({
+        id: String(c.id),
+        category: 'custom',
+        isCustom: true,
+        title: String(c.title || ''),
+        description: String(c.description || ''),
+        aiRoleTitle: String(c.ai_role_title || ''),
+        defaultDifficulty: c.default_difficulty || 'Intermediate',
+        suggestedDurationMinutes: Number(c.suggested_duration_minutes || 7),
+        recommendedTutorId: 'maya',
+        learningObjective: String(c.learning_objective || ''),
+        objectives: Array.isArray(c.objectives) ? c.objectives : [],
+        aiBehavioralGuidance: String(c.ai_behavioral_guidance || ''),
+      }));
+
+      const roleplaySessions = (sessionRes.data || []).map((s) => ({
+        id: String(s.id),
+        scenarioId: String(s.scenario_id),
+        scenarioTitle: String(s.scenario_title || ''),
+        category: String(s.category || 'everyday'),
+        difficulty: s.difficulty || 'Intermediate',
+        interactionModality: s.interaction_modality || 'voice',
+        durationSeconds: Number(s.duration_seconds || 0),
+        objectives: Array.isArray(s.objectives) ? s.objectives : [],
+        feedbackAvailable: Boolean(s.feedback_available),
+        feedback: s.feedback_summary || null,
+        analytics: s.analytics_summary || null,
+        completedAt: s.completed_at,
+        cloudSynced: true,
+      }));
+
+      return {
+        cloudReady: true,
+        state: {
+          version: 1,
+          selectedPathwayId: metaRes.data?.selected_pathway_id || null,
+          completedActivityIds: Array.isArray(metaRes.data?.completed_activity_ids)
+            ? metaRes.data.completed_activity_ids
+            : [],
+          unfinishedActivity: metaRes.data?.unfinished_activity || null,
+          difficultyOverride: metaRes.data?.difficulty_override || null,
+          dismissedRecommendationIds: Array.isArray(metaRes.data?.dismissed_recommendation_ids)
+            ? metaRes.data.dismissed_recommendation_ids
+            : [],
+          customScenarios,
+          roleplaySessions,
+          updatedAt: metaRes.data?.updated_at || new Date().toISOString(),
+        },
+      };
+    } catch {
+      return { cloudReady: false, state: null };
+    }
+  };
+
+  const saveAdaptiveRoleplayState = async (userClient, userId, payload) => {
+    try {
+      const state = payload?.state || {};
+      const consent = payload?.educationalMemoryConsent !== false;
+      const metaRes = await userClient.from('learner_adaptive_state').upsert(
+        {
+          user_id: userId,
+          selected_pathway_id: state.selectedPathwayId || null,
+          completed_activity_ids:
+            consent && Array.isArray(state.completedActivityIds)
+              ? state.completedActivityIds.slice(0, 60)
+              : [],
+          unfinished_activity: consent ? state.unfinishedActivity || null : null,
+          difficulty_override: state.difficultyOverride || null,
+          dismissed_recommendation_ids: Array.isArray(state.dismissedRecommendationIds)
+            ? state.dismissedRecommendationIds.slice(-40)
+            : [],
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+      if (metaRes.error) {
+        return { cloudSynced: false, error: metaRes.error.message };
+      }
+
+      if (!consent) {
+        return { cloudSynced: true };
+      }
+
+      const customList = Array.isArray(state.customScenarios) ? state.customScenarios : [];
+      if (customList.length === 0) {
+        await userClient.from('custom_roleplay_scenarios').delete().eq('user_id', userId);
+      } else {
+        const customRows = customList.slice(0, 30).map((c) => ({
+          id: String(c.id).slice(0, 90),
+          user_id: userId,
+          title: String(c.title || '').slice(0, 120),
+          description: String(c.description || '').slice(0, 500),
+          ai_role_title: String(c.aiRoleTitle || '').slice(0, 120),
+          default_difficulty: String(c.defaultDifficulty || 'Intermediate').slice(0, 30),
+          suggested_duration_minutes: Math.max(
+            3,
+            Math.min(25, Number(c.suggestedDurationMinutes) || 7)
+          ),
+          learning_objective: String(c.learningObjective || '').slice(0, 240),
+          objectives: Array.isArray(c.objectives) ? c.objectives.slice(0, 6) : [],
+          ai_behavioral_guidance: String(c.aiBehavioralGuidance || '').slice(0, 400),
+        }));
+        const cRes = await userClient
+          .from('custom_roleplay_scenarios')
+          .upsert(customRows, { onConflict: 'id' });
+        if (cRes.error) {
+          return { cloudSynced: false, error: cRes.error.message };
+        }
+      }
+
+      const sessionList = Array.isArray(state.roleplaySessions) ? state.roleplaySessions : [];
+      if (sessionList.length === 0) {
+        await userClient.from('roleplay_sessions').delete().eq('user_id', userId);
+      } else {
+        const rpRows = sessionList.slice(0, 40).map((r) => ({
+          id: String(r.id).slice(0, 90),
+          user_id: userId,
+          scenario_id: String(r.scenarioId || 'custom').slice(0, 90),
+          scenario_title: String(r.scenarioTitle || '').slice(0, 140),
+          category: String(r.category || 'everyday').slice(0, 40),
+          difficulty: String(r.difficulty || 'Intermediate').slice(0, 30),
+          interaction_modality: String(r.interactionModality || 'voice').slice(0, 30),
+          duration_seconds: Math.max(0, Math.round(Number(r.durationSeconds) || 0)),
+          objectives: Array.isArray(r.objectives) ? r.objectives.slice(0, 6) : [],
+          feedback_available: Boolean(r.feedbackAvailable),
+          feedback_summary: r.feedback || null,
+          analytics_summary: r.analytics || null,
+          completed_at: r.completedAt || new Date().toISOString(),
+        }));
+        const sRes = await userClient
+          .from('roleplay_sessions')
+          .upsert(rpRows, { onConflict: 'id' });
+        if (sRes.error) {
+          return { cloudSynced: false, error: sRes.error.message };
+        }
+      }
+
+      return { cloudSynced: true };
+    } catch (err) {
+      return { cloudSynced: false, error: err instanceof Error ? err.message : 'Sync unavailable' };
+    }
+  };
+
+  const clearAdaptiveRoleplayState = async (userClient, userId, scope = 'all') => {
+    try {
+      if (scope === 'roleplays' || scope === 'all') {
+        await userClient.from('roleplay_sessions').delete().eq('user_id', userId);
+      }
+      if (scope === 'custom' || scope === 'all') {
+        await userClient.from('custom_roleplay_scenarios').delete().eq('user_id', userId);
+      }
+      if (scope === 'all') {
+        await userClient.from('learner_adaptive_state').delete().eq('user_id', userId);
+      }
+      return { cleared: true };
+    } catch {
+      return { cleared: false };
+    }
+  };
+
   return {
     env,
     verifyToken,
@@ -842,6 +1027,9 @@ export function createSupabaseAuthHelper(deps = {}) {
     getPracticeState,
     savePracticeState,
     clearPracticeState,
+    getAdaptiveRoleplayState,
+    saveAdaptiveRoleplayState,
+    clearAdaptiveRoleplayState,
     deleteSession,
     deleteAllSessions,
     deleteAccount,

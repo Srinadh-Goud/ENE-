@@ -1,97 +1,12 @@
-import { useState } from 'react';
-import {
-  ChartIcon,
-  PhoneIcon,
-  TheaterIcon,
-} from '../components/ui/Icons.tsx';
+import { ChartIcon } from '../components/ui/Icons.tsx';
 import {
   Badge,
-  Button,
   Card,
   EmptyState,
-  PhaseEBadge,
   SectionHeader,
 } from '../components/ui/Primitives.tsx';
 import type { LearningMemoryState } from '../learning/types.ts';
 import type { LearnerMemoryState } from '../storage/learnerMemory.ts';
-
-function PhaseENotice({ moduleName }: { moduleName: string }) {
-  return (
-    <div className="rounded-xl border border-[#DDD6EE] bg-[#F4F1FA] px-4 py-3 text-xs leading-relaxed text-[#55417A]">
-      <strong className="font-semibold">{moduleName} workspace ready:</strong> This interface is
-      prepared for <strong>Phase E</strong>. Automated scoring and module AI generation are
-      disabled until Phase E so no simulated results are shown.
-    </div>
-  );
-}
-
-const ROLEPLAY_SCENARIOS = [
-  { title: 'Job & Internship Interview', goal: 'Introduce yourself clearly and answer follow-up questions.' },
-  { title: 'College Seminar Discussion', goal: 'Share an opinion politely and ask clarifying questions.' },
-  { title: 'Restaurant & Cafe Ordering', goal: 'Ask about menu items, dietary options, and the bill.' },
-  { title: 'Travel & Asking Directions', goal: 'Ask for routes, landmarks, and transit timings clearly.' },
-  { title: 'Workplace Team Standup', goal: 'Give a concise progress update and mention blockers.' },
-  { title: 'Making New Friends', goal: 'Start casual small talk and keep a warm conversation going.' },
-];
-
-export function RoleplayStudioPage({ onStartLiveCall }: { onStartLiveCall: () => void }) {
-  const [selected, setSelected] = useState(ROLEPLAY_SCENARIOS[0].title);
-  return (
-    <div className="space-y-6">
-      <SectionHeader
-        title="Roleplay Studio"
-        subtitle="Structured real-world speaking scenarios with adaptive AI partners."
-        action={<PhaseEBadge />}
-      />
-      <PhaseENotice moduleName="Roleplay Studio" />
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {ROLEPLAY_SCENARIOS.map((sc) => {
-          const isSelected = sc.title === selected;
-          return (
-            <Card
-              key={sc.title}
-              className={`flex flex-col justify-between p-5 ${
-                isSelected ? 'border-[#007D80]' : ''
-              }`}
-            >
-              <div>
-                <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[#E6F3F3] text-[#007D80]">
-                  <TheaterIcon className="h-4 w-4" />
-                </div>
-                <h3 className="text-sm font-semibold text-[#172335]">{sc.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#657080]">{sc.goal}</p>
-              </div>
-              <div className="mt-4 flex gap-2">
-                <Button
-                  variant={isSelected ? 'primary' : 'secondary'}
-                  size="sm"
-                  onClick={() => setSelected(sc.title)}
-                >
-                  {isSelected ? 'Selected' : 'Preview'}
-                </Button>
-                <Button variant="ghost" size="sm" disabled>
-                  Phase E
-                </Button>
-              </div>
-            </Card>
-          );
-        })}
-      </div>
-
-      <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
-        <div className="text-xs text-[#657080]">
-          Want to practice <strong className="text-[#172335]">{selected}</strong> right now? Bring
-          it up directly in the Live Companion room.
-        </div>
-        <Button size="sm" onClick={onStartLiveCall}>
-          <PhoneIcon className="h-3.5 w-3.5" />
-          Open Live Companion
-        </Button>
-      </Card>
-    </div>
-  );
-}
 
 export function ProgressAnalyticsPage({
   memory,

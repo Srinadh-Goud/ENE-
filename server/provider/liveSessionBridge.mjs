@@ -93,6 +93,8 @@ export class LiveSessionBridge {
     this.profile = sanitizeLearnerProfile(null);
     this.observations = [];
     this.educationalMemory = null;
+    this.roleplayContext = null;
+    this.adaptiveContext = null;
     this.authContext = null;
     this.resumptionHandle = null;
     this.resuming = false;
@@ -300,7 +302,9 @@ export class LiveSessionBridge {
         systemInstruction: buildTutorSystemInstruction(
           this.profile,
           this.observations,
-          this.educationalMemory
+          this.educationalMemory,
+          this.roleplayContext,
+          this.adaptiveContext
         ),
       };
 
@@ -500,7 +504,7 @@ export class LiveSessionBridge {
         turns: [
           {
             role: 'user',
-            parts: [{ text: buildGreetingPrompt(this.profile) }],
+            parts: [{ text: buildGreetingPrompt(this.profile, this.roleplayContext) }],
           },
         ],
         turnComplete: true,
@@ -536,6 +540,14 @@ export class LiveSessionBridge {
         this.educationalMemory =
           personalization.educationalMemory && typeof personalization.educationalMemory === 'object'
             ? personalization.educationalMemory
+            : null;
+        this.roleplayContext =
+          personalization.roleplayContext && typeof personalization.roleplayContext === 'object'
+            ? personalization.roleplayContext
+            : null;
+        this.adaptiveContext =
+          personalization.adaptiveContext && typeof personalization.adaptiveContext === 'object'
+            ? personalization.adaptiveContext
             : null;
         this.authContext = {
           authToken: typeof msg.authToken === 'string' ? msg.authToken : null,

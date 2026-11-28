@@ -8,18 +8,26 @@ import {
   scheduleVocabularyReview,
   upsertVocabularyRecord,
 } from '../shared/learningMemory.mjs';
+import {
+  getPathwayById,
+  type RoleplayRuntimeContext,
+  type RoleplayScenario,
+} from '../shared/roleplayAndAdaptive.mjs';
 import { getTutorProfile, type LearnerProfile } from '../shared/personalization.mjs';
 import {
+  clearRemoteAdaptiveState,
   clearRemoteLearningState,
   clearRemotePracticeState,
   clearRemoteSessions,
   deleteRemoteAccount,
   deleteRemoteSession,
+  fetchRemoteAdaptiveState,
   fetchRemoteLearningState,
   fetchRemotePracticeState,
   fetchRemoteProfile,
   fetchRemoteSessions,
   resolveAuthenticatedMemory,
+  saveRemoteAdaptiveState,
   saveRemoteLearningState,
   saveRemotePracticeState,
   saveRemoteProfile,
@@ -31,7 +39,6 @@ import { AuthPage, type AuthViewMode } from './pages/AuthPage.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import {
   ProgressAnalyticsPage,
-  RoleplayStudioPage,
 } from './pages/EducationalModules.tsx';
 import { GrammarStudioPage } from './pages/GrammarStudioPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
@@ -41,6 +48,7 @@ import { MistakeMemoryPage } from './pages/MistakeMemoryPage.tsx';
 import { NativeBridgePage } from './pages/NativeBridgePage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
 import { PronunciationLabPage } from './pages/PronunciationLabPage.tsx';
+import { RoleplayStudioPage } from './pages/RoleplayStudioPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { VocabularyVaultPage } from './pages/VocabularyVaultPage.tsx';
 import {
@@ -58,6 +66,17 @@ import {
   saveE4PracticeState,
 } from './practice/practiceStorage.ts';
 import type { BilingualModeId, E4PracticeMemoryState } from './practice/types.ts';
+import {
+  addCustomRoleplayScenario,
+  attachFeedbackToRoleplaySession,
+  clearE5AdaptiveStorage,
+  createInitialE5AdaptiveState,
+  loadE5AdaptiveState,
+  saveE5AdaptiveState,
+  toggleActivityCompletion,
+  upsertRoleplaySessionRecord,
+} from './roleplay/adaptiveStorage.ts';
+import type { E5AdaptiveMemoryState } from './roleplay/types.ts';
 import {
   appendGenuineObservation,
   attachFeedbackToSession,
@@ -94,6 +113,8 @@ export default function App() {
   const controllerRef = useRef<ConversationController | null>(null);
   const cameraRef = useRef<CameraController | null>(null);
   const activeCallProfileRef = useRef<LearnerProfile | null>(null);
+  const activeRoleplayRef = useRef<RoleplayRuntimeContext | null>(null);
+  const activeRoleplayModalityRef = useRef<InteractionModality>('voice');
   const recordedCallStartRef = useRef<number | null>(null);
 
   const [authStatus, setAuthStatus] = useState<AuthStatus>(() =>
@@ -108,7 +129,11 @@ export default function App() {
   const [e4PracticeMemory, setE4PracticeMemory] = useState<E4PracticeMemoryState>(() =>
     loadE4PracticeState()
   );
+  const [e5AdaptiveMemory, setE5AdaptiveMemory] = useState<E5AdaptiveMemoryState>(() =>
+    loadE5AdaptiveState()
+  );
   const [grammarFocusTopicId, setGrammarFocusTopicId] = useState<string | null>(null);
+  const [roleplayFocusScenarioId, setRoleplayFocusScenarioId] = useState<string | null>(null);
   const [route, setRoute] = useState<AppRoute>('landing');
 
   const [snapshot, setSnapshot] = useState<ControllerSnapshot>(() =>
@@ -169,7 +194,7 @@ export default function App() {
       '';
 
     try {
-      const [remoteProfile, remoteSessions, remoteLearning, remotePractice] = await Promise.all([
+      const [remoteProfile, remoteSessions, remoteLearning, remotePractice, remoteAdaptive] = await Promise.all([
         fetchRemoteProfile(nextSession.access_token).catch(() => null),
         fetchRemoteSessions(nextSession.access_token).catch(() => []),
         fetchRemoteLearningState(nextSession.access_token).catch(() => ({
@@ -177,6 +202,10 @@ export default function App() {
           state: null,
         })),
         fetchRemotePracticeState(nextSession.access_token).catch(() => ({
+          cloudReady: false,
+          state: null,
+        })),
+        fetchRemoteAdaptiveState(nextSession.access_token).catch(() => ({
           cloudReady: false,
           state: null,
         })),
@@ -202,6 +231,12 @@ export default function App() {
         setE4PracticeMemory(remotePractice.state);
       } else {
         setE4PracticeMemory(createInitialE4PracticeState());
+      }
+
+      if (remoteAdaptive.cloudReady && remoteAdaptive.state) {
+        setE5AdaptiveMemory(remoteAdaptive.state);
+      } else {
+        setE5AdaptiveMemory(createInitialE5AdaptiveState());
       }
 
       setMemory(resolved);
@@ -334,12 +369,36 @@ export default function App() {
     [authStatus, session?.access_token, memory.educationalMemoryConsent]
   );
 
+  const syncE5AdaptiveUpdate = useCallback(
+    (
+      updater: (prev: E5AdaptiveMemoryState) => E5AdaptiveMemoryState,
+      consentOverride?: boolean
+    ) => {
+      const consentEnabled = consentOverride ?? memory.educationalMemoryConsent;
+      setE5AdaptiveMemory((prev) => {
+        const next = updater(prev);
+        if (authStatus === 'guest' && consentEnabled) {
+          saveE5AdaptiveState(next);
+        }
+        if (authStatus === 'authenticated' && session?.access_token) {
+          void saveRemoteAdaptiveState(session.access_token, {
+            state: next,
+            educationalMemoryConsent: consentEnabled,
+          }).catch(() => undefined);
+        }
+        return next;
+      });
+    },
+    [authStatus, session?.access_token, memory.educationalMemoryConsent]
+  );
+
   const runPostSessionAnalysis = useCallback(
     async (params: {
       sessionId: string;
       profile: LearnerProfile;
       transcripts: ControllerSnapshot['transcripts'];
       analytics: SessionAnalyticsRecord | null;
+      roleplayContext?: RoleplayRuntimeContext | null;
       consent: {
         transcriptConsent: boolean;
         analyticsConsent: boolean;
@@ -374,6 +433,7 @@ export default function App() {
           profile: params.profile,
           transcripts: params.transcripts,
           analytics: params.analytics,
+          roleplayContext: params.roleplayContext ?? null,
           consent: params.consent,
           accessToken: authStatus === 'authenticated' ? session?.access_token : null,
         });
@@ -397,6 +457,11 @@ export default function App() {
                 transcriptConsent: params.consent.transcriptConsent,
               })
             );
+            if (params.roleplayContext) {
+              syncE5AdaptiveUpdate((cur) =>
+                attachFeedbackToRoleplaySession(cur, params.sessionId, res.feedback)
+              );
+            }
           }
         }
 
@@ -436,7 +501,13 @@ export default function App() {
         }
       }
     },
-    [authStatus, session?.access_token, memory.educationalMemoryConsent, syncLearningUpdate]
+    [
+      authStatus,
+      session?.access_token,
+      memory.educationalMemoryConsent,
+      syncLearningUpdate,
+      syncE5AdaptiveUpdate,
+    ]
   );
 
   const persistCompletedSession = useCallback(
@@ -447,10 +518,14 @@ export default function App() {
       transcripts: ControllerSnapshot['transcripts'];
       status: 'completed' | 'error';
       analytics?: SessionAnalyticsRecord | null;
+      roleplayContext?: RoleplayRuntimeContext | null;
+      roleplayModality?: InteractionModality;
     }) => {
       const storage = authStatus === 'guest' ? window.localStorage : null;
       const analyticsRecord = params.analytics ?? null;
       const sessionId = `sess-${params.startedAtMs}`;
+      const rpCtx = params.roleplayContext ?? null;
+      const durationSeconds = Math.max(0, Math.round((params.endedAtMs - params.startedAtMs) / 1000));
 
       let snapshotConsent = {
         transcriptConsent: memory.transcriptConsent,
@@ -483,11 +558,40 @@ export default function App() {
             transcripts: params.transcripts,
             status: params.status,
             analytics: analyticsRecord,
+            roleplayContext: rpCtx
+              ? {
+                  scenarioId: rpCtx.scenarioId,
+                  scenarioTitle: rpCtx.title,
+                  category: rpCtx.category,
+                  difficulty: rpCtx.difficulty,
+                  objectives: rpCtx.objectives,
+                }
+              : null,
           },
           storage
         );
         if (observation) {
           next = appendGenuineObservation(next, observation, storage);
+        }
+
+        if (rpCtx && prev.educationalMemoryConsent) {
+          syncE5AdaptiveUpdate((cur) =>
+            upsertRoleplaySessionRecord(cur, {
+              id: sessionId,
+              scenarioId: rpCtx.scenarioId,
+              scenarioTitle: rpCtx.title,
+              category: rpCtx.category,
+              difficulty: rpCtx.difficulty,
+              interactionModality:
+                analyticsRecord?.interactionMode ?? params.roleplayModality ?? 'voice',
+              durationSeconds,
+              objectives: rpCtx.objectives,
+              feedbackAvailable: false,
+              analytics: prev.analyticsConsent ? analyticsRecord : null,
+              feedback: null,
+              completedAt: new Date(params.endedAtMs).toISOString(),
+            })
+          );
         }
 
         if (analyticsRecord) {
@@ -520,6 +624,7 @@ export default function App() {
                   profile: params.callProfile,
                   transcripts: params.transcripts,
                   analytics: analyticsRecord,
+                  roleplayContext: rpCtx,
                   consent: snapshotConsent,
                   participantId: snapshotParticipantId,
                   isLatestCall: true,
@@ -531,6 +636,7 @@ export default function App() {
                   profile: params.callProfile,
                   transcripts: params.transcripts,
                   analytics: analyticsRecord,
+                  roleplayContext: rpCtx,
                   consent: snapshotConsent,
                   participantId: snapshotParticipantId,
                   isLatestCall: true,
@@ -546,6 +652,7 @@ export default function App() {
             profile: params.callProfile,
             transcripts: params.transcripts,
             analytics: analyticsRecord,
+            roleplayContext: rpCtx,
             consent: snapshotConsent,
             participantId: snapshotParticipantId,
             isLatestCall: true,
@@ -563,6 +670,7 @@ export default function App() {
       memory.studyConsent,
       memory.participantId,
       runPostSessionAnalysis,
+      syncE5AdaptiveUpdate,
     ]
   );
 
@@ -586,6 +694,8 @@ export default function App() {
           studyConsent: memory.studyConsent,
           endedAtMs,
         }) ?? null;
+      const roleplayCtx = activeRoleplayRef.current;
+      const roleplayModality = activeRoleplayModalityRef.current;
       persistCompletedSession({
         startedAtMs: snapshot.callStartedAt,
         endedAtMs,
@@ -593,8 +703,11 @@ export default function App() {
         transcripts: snapshot.transcripts,
         status: 'error',
         analytics,
+        roleplayContext: roleplayCtx,
+        roleplayModality,
       });
       activeCallProfileRef.current = null;
+      activeRoleplayRef.current = null;
     }
   }, [
     snapshot.state,
@@ -629,6 +742,7 @@ export default function App() {
     setMemory(loadLearnerMemory());
     setLearningMemory(loadLocalLearningMemory());
     setE4PracticeMemory(loadE4PracticeState());
+    setE5AdaptiveMemory(loadE5AdaptiveState());
     setRoute(targetRoute);
   };
 
@@ -636,6 +750,7 @@ export default function App() {
     requireMic?: boolean;
     modality?: InteractionModality;
     videoActive?: boolean;
+    roleplayContext?: RoleplayRuntimeContext | null;
   }) => {
     if (authStatus === 'unauthenticated') {
       setAuthViewMode('login');
@@ -647,7 +762,12 @@ export default function App() {
       return;
     }
     const callProfile = { ...memory.profile };
+    const roleplayCtx = options?.roleplayContext ?? null;
+    const desiredModality: InteractionModality =
+      options?.modality ?? (cameraSnap.status === 'active' ? 'video' : 'voice');
     activeCallProfileRef.current = callProfile;
+    activeRoleplayRef.current = roleplayCtx;
+    activeRoleplayModalityRef.current = desiredModality;
     recordedCallStartRef.current = null;
     setLatestSessionAnalytics(null);
     setLatestSessionFeedback(null);
@@ -655,17 +775,29 @@ export default function App() {
     const educationalMemory = buildAdaptiveTutorMemorySummary(learningMemory, {
       educationalMemoryConsent: memory.educationalMemoryConsent,
     });
+    const activePathway = getPathwayById(e5AdaptiveMemory.selectedPathwayId);
+    const adaptiveContext =
+      memory.educationalMemoryConsent && activePathway
+        ? {
+            activePathwayTitle: activePathway.title,
+            currentObjective: roleplayCtx?.learningObjective ?? callProfile.learningGoal,
+          }
+        : null;
+
     void controllerRef.current?.startCall(
       {
         profile: callProfile,
         observations: memory.observations,
         educationalMemory,
+        roleplayContext: roleplayCtx,
+        adaptiveContext,
       },
       authStatus === 'authenticated' && session?.access_token
         ? { mode: 'authenticated', authToken: session.access_token }
         : { mode: 'guest' },
       {
-        ...options,
+        requireMic: options?.requireMic ?? desiredModality !== 'text',
+        modality: desiredModality,
         videoActive: options?.videoActive ?? cameraSnap.status === 'active',
       }
     );
@@ -674,6 +806,8 @@ export default function App() {
   const handleEndCall = () => {
     const current = controllerRef.current?.getSnapshot() ?? snapshot;
     const callProfile = activeCallProfileRef.current ?? memory.profile;
+    const roleplayCtx = activeRoleplayRef.current;
+    const roleplayModality = activeRoleplayModalityRef.current;
     const startedAtMs = current.callStartedAt ?? Date.now();
     const endedAtMs = Date.now();
 
@@ -692,6 +826,7 @@ export default function App() {
         endedAtMs,
       }) ?? null;
     activeCallProfileRef.current = null;
+    activeRoleplayRef.current = null;
 
     if (recordedCallStartRef.current !== startedAtMs) {
       recordedCallStartRef.current = startedAtMs;
@@ -702,6 +837,8 @@ export default function App() {
         transcripts: endedSnapshot.transcripts,
         status: 'completed',
         analytics,
+        roleplayContext: roleplayCtx,
+        roleplayModality,
       });
     }
   };
@@ -721,6 +858,8 @@ export default function App() {
     setMemory(createInitialMemoryState());
     setLearningMemory(createInitialLearningMemoryState());
     setE4PracticeMemory(createInitialE4PracticeState());
+    setE5AdaptiveMemory(createInitialE5AdaptiveState());
+    activeRoleplayRef.current = null;
     setAuthViewMode('login');
     setRoute('auth');
   };
@@ -735,6 +874,7 @@ export default function App() {
       resetLearnerMemory();
       clearLocalLearningMemory();
       clearE4PracticeStorage();
+      clearE5AdaptiveStorage();
       sessionStorage.removeItem(GUEST_SESSION_KEY);
       if (supabase) {
         await supabase.auth.signOut().catch(() => undefined);
@@ -744,6 +884,8 @@ export default function App() {
       setMemory(createInitialMemoryState());
       setLearningMemory(createInitialLearningMemoryState());
       setE4PracticeMemory(createInitialE4PracticeState());
+      setE5AdaptiveMemory(createInitialE5AdaptiveState());
+      activeRoleplayRef.current = null;
       setRoute('landing');
       return res.message;
     } catch (err) {
@@ -858,6 +1000,8 @@ export default function App() {
         <DashboardPage
           memory={memory}
           learningMemory={learningMemory}
+          practiceMemory={e4PracticeMemory}
+          adaptiveMemory={e5AdaptiveMemory}
           isCallActive={isCallActive}
           onNavigate={handleNavigate}
           onStartLiveCall={handleStartCall}
@@ -865,12 +1009,29 @@ export default function App() {
             setGrammarFocusTopicId(topicId);
             handleNavigate('grammar');
           }}
-          onDismissRecommendation={(id) =>
+          onOpenRoleplayScenario={(scenarioId) => {
+            setRoleplayFocusScenarioId(scenarioId);
+            handleNavigate('roleplay');
+          }}
+          onSelectPathway={(selectedPathwayId) =>
+            syncE5AdaptiveUpdate((prev) => ({ ...prev, selectedPathwayId }))
+          }
+          onTogglePathwayActivity={(activityId) =>
+            syncE5AdaptiveUpdate((prev) => toggleActivityCompletion(prev, activityId))
+          }
+          onApplyDifficultyOverride={(difficultyOverride) =>
+            syncE5AdaptiveUpdate((prev) => ({ ...prev, difficultyOverride }))
+          }
+          onDismissRecommendation={(id) => {
             syncLearningUpdate((prev) => ({
               ...prev,
               dismissedRecommendationIds: [...prev.dismissedRecommendationIds, id],
-            }))
-          }
+            }));
+            syncE5AdaptiveUpdate((prev) => ({
+              ...prev,
+              dismissedRecommendationIds: [...prev.dismissedRecommendationIds, id],
+            }));
+          }}
         />
       )}
 
@@ -881,6 +1042,7 @@ export default function App() {
           isCallActive={isCallActive}
           activeCallProfile={activeCallProfileRef.current}
           storedProfile={memory.profile}
+          activeRoleplayContext={activeRoleplayRef.current}
           latestAnalytics={latestSessionAnalytics}
           latestFeedback={latestSessionFeedback}
           onRetryFeedback={() => {
@@ -935,7 +1097,53 @@ export default function App() {
         />
       )}
 
-      {route === 'roleplay' && <RoleplayStudioPage onStartLiveCall={() => setRoute('live')} />}
+      {route === 'roleplay' && (
+        <RoleplayStudioPage
+          profile={memory.profile}
+          learningMemory={learningMemory}
+          adaptiveMemory={e5AdaptiveMemory}
+          initialScenarioId={roleplayFocusScenarioId}
+          isCallActive={isCallActive}
+          educationalMemoryConsent={memory.educationalMemoryConsent}
+          accessToken={authMode === 'authenticated' ? session?.access_token : null}
+          onUpdateProfile={(patch) => syncMemoryUpdate((prev) => updateLearnerProfile(prev, patch, null))}
+          onSetDifficultyOverride={(difficultyOverride) =>
+            syncE5AdaptiveUpdate((prev) => ({ ...prev, difficultyOverride }))
+          }
+          onSaveCustomScenario={(scenario: RoleplayScenario) =>
+            syncE5AdaptiveUpdate((prev) => addCustomRoleplayScenario(prev, scenario))
+          }
+          onClearRoleplayHistory={() => {
+            syncE5AdaptiveUpdate((prev) => ({ ...prev, roleplaySessions: [] }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void clearRemoteAdaptiveState(session.access_token, 'roleplays').catch(() => undefined);
+            }
+          }}
+          onSaveVocabWord={(vocab, sessId) =>
+            syncLearningUpdate((prev) => ({
+              ...prev,
+              vocabulary: upsertVocabularyRecord(prev.vocabulary, {
+                wordOrExpression: vocab.wordOrExpression,
+                simpleMeaning: vocab.simpleMeaning,
+                naturalExample: vocab.contextualExample,
+                nativeLanguageMeaning: vocab.explanationNative,
+                usageExplanation: vocab.appropriateUsage,
+                sourceType: vocab.sourceType,
+                sourceSessionId: sessId,
+                proficiencyFit: vocab.proficiencyFit,
+              }),
+            }))
+          }
+          onStartRoleplay={({ roleplayContext, modality }) =>
+            handleStartCall({
+              modality,
+              requireMic: modality !== 'text',
+              videoActive: modality === 'video' || modality === 'multimodal',
+              roleplayContext,
+            })
+          }
+        />
+      )}
       {route === 'bridge' && (
         <NativeBridgePage
           profile={memory.profile}
@@ -1148,6 +1356,13 @@ export default function App() {
           practiceCount={
             e4PracticeMemory.bridgeHistory.length + e4PracticeMemory.pronunciationHistory.length
           }
+          roleplayCount={e5AdaptiveMemory.roleplaySessions.length}
+          adaptiveStudySummary={{
+            selectedPathwayId: e5AdaptiveMemory.selectedPathwayId,
+            completedActivitiesCount: e5AdaptiveMemory.completedActivityIds.length,
+            completedRoleplaysCount: e5AdaptiveMemory.roleplaySessions.length,
+            difficultyOverride: e5AdaptiveMemory.difficultyOverride,
+          }}
           isCallActive={isCallActive}
           authMode={authMode}
           userEmail={session?.user?.email ?? null}
@@ -1171,6 +1386,10 @@ export default function App() {
               }).catch(() => undefined);
               void saveRemotePracticeState(session.access_token, {
                 state: e4PracticeMemory,
+                educationalMemoryConsent: consent,
+              }).catch(() => undefined);
+              void saveRemoteAdaptiveState(session.access_token, {
+                state: e5AdaptiveMemory,
                 educationalMemoryConsent: consent,
               }).catch(() => undefined);
             }
@@ -1204,11 +1423,19 @@ export default function App() {
               void clearRemotePracticeState(session.access_token, 'all').catch(() => undefined);
             }
           }}
+          onClearRoleplayHistory={() => {
+            syncE5AdaptiveUpdate((prev) => ({ ...prev, roleplaySessions: [] }));
+            if (authMode === 'authenticated' && session?.access_token) {
+              void clearRemoteAdaptiveState(session.access_token, 'roleplays').catch(() => undefined);
+            }
+          }}
           onResetAll={() => {
             setMemory(resetLearnerMemory());
             setLearningMemory(clearLocalLearningMemory());
             clearE4PracticeStorage();
             setE4PracticeMemory(createInitialE4PracticeState());
+            clearE5AdaptiveStorage();
+            setE5AdaptiveMemory(createInitialE5AdaptiveState());
           }}
           onRerunOnboarding={() => setRoute('onboarding')}
           onSignOut={() => void handleSignOut()}

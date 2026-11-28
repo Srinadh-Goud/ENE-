@@ -36,6 +36,13 @@ interface SettingsPageProps {
   memory: LearnerMemoryState;
   learningMemory: LearningMemoryState;
   practiceCount?: number;
+  roleplayCount?: number;
+  adaptiveStudySummary?: {
+    selectedPathwayId?: string | null;
+    completedActivitiesCount?: number;
+    completedRoleplaysCount?: number;
+    difficultyOverride?: string | null;
+  };
   isCallActive: boolean;
   authMode: 'guest' | 'authenticated';
   userEmail: string | null;
@@ -51,6 +58,7 @@ interface SettingsPageProps {
   onClearVocabulary: () => void;
   onClearMistakes: () => void;
   onClearPracticeHistory?: () => void;
+  onClearRoleplayHistory?: () => void;
   onResetAll: () => void;
   onRerunOnboarding: () => void;
   onSignOut: () => void;
@@ -62,6 +70,8 @@ export function SettingsPage({
   memory,
   learningMemory,
   practiceCount = 0,
+  roleplayCount = 0,
+  adaptiveStudySummary,
   isCallActive,
   authMode,
   userEmail,
@@ -77,6 +87,7 @@ export function SettingsPage({
   onClearVocabulary,
   onClearMistakes,
   onClearPracticeHistory,
+  onClearRoleplayHistory,
   onResetAll,
   onRerunOnboarding,
   onSignOut,
@@ -104,7 +115,7 @@ export function SettingsPage({
   };
 
   const handleStudyExport = () => {
-    const json = exportStudyDataJson(memory);
+    const json = exportStudyDataJson(memory, adaptiveStudySummary);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -413,6 +424,11 @@ export function SettingsPage({
             {practiceCount > 0 && onClearPracticeHistory && (
               <Button variant="secondary" size="sm" onClick={onClearPracticeHistory}>
                 Clear Bridge & Pronunciation History
+              </Button>
+            )}
+            {roleplayCount > 0 && onClearRoleplayHistory && (
+              <Button variant="secondary" size="sm" onClick={onClearRoleplayHistory}>
+                Clear Roleplay History
               </Button>
             )}
             {memory.observations.length > 0 && (

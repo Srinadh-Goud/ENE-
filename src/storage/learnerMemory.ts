@@ -27,6 +27,13 @@ export interface RecordedSession {
   analyticsCloudSynced?: boolean;
   feedback?: SessionFeedbackRecord | null;
   feedbackCloudSynced?: boolean;
+  roleplayContext?: {
+    scenarioId: string;
+    scenarioTitle: string;
+    category: string;
+    difficulty: string;
+    objectives?: string[];
+  } | null;
 }
 
 export interface LearnerMemoryState {
@@ -137,6 +144,18 @@ function sanitizeRecordedSessions(raw: unknown): RecordedSession[] {
       analyticsCloudSynced: Boolean(obj.analyticsCloudSynced),
       feedback: sanitizedFeedback,
       feedbackCloudSynced: Boolean(obj.feedbackCloudSynced),
+      roleplayContext:
+        obj.roleplayContext && typeof obj.roleplayContext === 'object'
+          ? {
+              scenarioId: String(obj.roleplayContext.scenarioId || ''),
+              scenarioTitle: String(obj.roleplayContext.scenarioTitle || ''),
+              category: String(obj.roleplayContext.category || 'everyday'),
+              difficulty: String(obj.roleplayContext.difficulty || 'Intermediate'),
+              objectives: Array.isArray(obj.roleplayContext.objectives)
+                ? obj.roleplayContext.objectives.map((o) => String(o)).slice(0, 6)
+                : [],
+            }
+          : null,
     });
   }
   return valid.slice(0, MAX_STORED_SESSIONS);
@@ -285,6 +304,7 @@ export function recordCompletedSession(
     status: 'completed' | 'error';
     analytics?: SessionAnalyticsRecord | null;
     analyticsCloudSynced?: boolean;
+    roleplayContext?: RecordedSession['roleplayContext'];
   },
   storage: StorageLike | null = getDefaultStorage()
 ): LearnerMemoryState {
@@ -309,6 +329,7 @@ export function recordCompletedSession(
     transcripts: storedTranscripts,
     analytics: storedAnalytics,
     analyticsCloudSynced: Boolean(params.analyticsCloudSynced),
+    roleplayContext: params.roleplayContext ?? null,
   };
   return saveLearnerMemory(
     {
@@ -410,7 +431,15 @@ export function exportLearnerDataJson(state: LearnerMemoryState): string {
  * Export pseudonymous HAI study metrics excluding learner names, email addresses,
  * raw transcripts, and personal observations.
  */
-export function exportStudyDataJson(state: LearnerMemoryState): string {
+export function exportStudyDataJson(
+  state: LearnerMemoryState,
+  adaptiveSummary?: {
+    selectedPathwayId?: string | null;
+    completedActivitiesCount?: number;
+    completedRoleplaysCount?: number;
+    difficultyOverride?: string | null;
+  }
+): string {
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
@@ -421,6 +450,7 @@ export function exportStudyDataJson(state: LearnerMemoryState): string {
       englishLevel: state.profile.englishLevel,
       correctionMode: state.profile.correctionMode,
       preferredTutorId: state.profile.tutorId,
+      adaptiveLearningSummary: adaptiveSummary ?? null,
       sessions: state.sessions.map((s) => ({
         sessionId: s.id,
         startedAt: s.startedAt,
@@ -428,6 +458,14 @@ export function exportStudyDataJson(state: LearnerMemoryState): string {
         tutorId: s.tutorId,
         status: s.status,
         recordedTurnCount: s.transcripts.length,
+        roleplayMetadata: s.roleplayContext
+          ? {
+              scenarioId: s.roleplayContext.scenarioId,
+              category: s.roleplayContext.category,
+              difficulty: s.roleplayContext.difficulty,
+              objectiveCount: s.roleplayContext.objectives?.length ?? 0,
+            }
+          : null,
         analytics: s.analytics
           ? {
               analyticsSchemaVersion: s.analytics.analyticsSchemaVersion,

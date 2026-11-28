@@ -1,8 +1,12 @@
-import {
-  buildLearningRecommendations,
-  getEffectiveVocabularyStatus,
-} from '../../shared/learningMemory.mjs';
+import { getEffectiveVocabularyStatus } from '../../shared/learningMemory.mjs';
 import { getCorrectionModeConfig, getTutorProfile } from '../../shared/personalization.mjs';
+import {
+  LEARNING_PATHWAYS,
+  buildAdaptiveRecommendations,
+  evaluateDifficultyRecommendation,
+  getPathwayById,
+  type DifficultyLevelId,
+} from '../../shared/roleplayAndAdaptive.mjs';
 import {
   BookIcon,
   BrainIcon,
@@ -13,19 +17,27 @@ import {
   TheaterIcon,
   WaveformIcon,
 } from '../components/ui/Icons.tsx';
-import { Badge, Button, Card, EmptyState, PhaseEBadge, SectionHeader } from '../components/ui/Primitives.tsx';
-import { TutorPortrait } from '../components/voice/TutorPortrait.tsx';
+import { Badge, Button, Card, EmptyState, SectionHeader } from '../components/ui/Primitives.tsx';
 import type { LearningMemoryState } from '../learning/types.ts';
+import type { E4PracticeMemoryState } from '../practice/types.ts';
+import type { E5AdaptiveMemoryState } from '../roleplay/types.ts';
 import type { LearnerMemoryState } from '../storage/learnerMemory.ts';
 import type { AppRoute } from '../types/navigation.ts';
+import { TutorPortrait } from '../components/voice/TutorPortrait.tsx';
 
 interface DashboardPageProps {
   memory: LearnerMemoryState;
   learningMemory: LearningMemoryState;
+  practiceMemory?: E4PracticeMemoryState;
+  adaptiveMemory?: E5AdaptiveMemoryState;
   isCallActive: boolean;
   onNavigate: (route: AppRoute) => void;
   onStartLiveCall: () => void;
   onOpenGrammarTopic: (topicId: string) => void;
+  onOpenRoleplayScenario?: (scenarioId: string) => void;
+  onSelectPathway?: (pathwayId: string | null) => void;
+  onTogglePathwayActivity?: (activityId: string) => void;
+  onApplyDifficultyOverride?: (diff: DifficultyLevelId) => void;
   onDismissRecommendation: (id: string) => void;
 }
 
@@ -45,10 +57,16 @@ function formatDuration(seconds: number): string {
 export function DashboardPage({
   memory,
   learningMemory,
+  practiceMemory,
+  adaptiveMemory,
   isCallActive,
   onNavigate,
   onStartLiveCall,
   onOpenGrammarTopic,
+  onOpenRoleplayScenario,
+  onSelectPathway,
+  onTogglePathwayActivity,
+  onApplyDifficultyOverride,
   onDismissRecommendation,
 }: DashboardPageProps) {
   const tutor = getTutorProfile(memory.profile.tutorId);
@@ -62,22 +80,49 @@ export function DashboardPage({
   const dueVocabCount = learningMemory.vocabulary.filter(
     (v) => getEffectiveVocabularyStatus(v) === 'due'
   ).length;
-  const recommendations = buildLearningRecommendations(learningMemory, memory.profile);
+
+  const recommendations = buildAdaptiveRecommendations({
+    profile: memory.profile,
+    sessions: memory.sessions,
+    learningMemory,
+    practiceMemory,
+    adaptiveMemory,
+  });
+
+  const activePathway = getPathwayById(adaptiveMemory?.selectedPathwayId);
+  const completedIds = new Set(adaptiveMemory?.completedActivityIds || []);
+  const diffEval = evaluateDifficultyRecommendation({
+    currentDifficulty: adaptiveMemory?.difficultyOverride || memory.profile.englishLevel,
+    roleplaySessions: adaptiveMemory?.roleplaySessions || [],
+    exerciseAttempts: learningMemory.exerciseAttempts,
+    mistakes: learningMemory.mistakes,
+  });
 
   const studios: Array<{
     route: AppRoute;
     title: string;
     subtitle: string;
-    activeNow?: boolean;
     icon: typeof TheaterIcon;
   }> = [
-    { route: 'grammar', title: 'Grammar Studio', subtitle: 'Personalized lessons & drills', activeNow: true, icon: SpellCheckIcon },
-    { route: 'vocabulary', title: 'Vocabulary Vault', subtitle: `${learningMemory.vocabulary.length} saved · ${dueVocabCount} due`, activeNow: true, icon: BookIcon },
-    { route: 'mistakes', title: 'Mistake Memory', subtitle: `${learningMemory.mistakes.length} tracked concepts`, activeNow: true, icon: BrainIcon },
-    { route: 'roleplay', title: 'Roleplay Studio', subtitle: 'Real-world scenarios', icon: TheaterIcon },
-    { route: 'bridge', title: 'Language Bridge', subtitle: `${memory.profile.nativeLanguage} helper`, icon: LanguagesIcon },
-    { route: 'pronunciation', title: 'Pronunciation Lab', subtitle: 'Speaking clarity', icon: WaveformIcon },
+    { route: 'roleplay', title: 'Roleplay Studio', subtitle: `${adaptiveMemory?.roleplaySessions.length || 0} completed roleplays`, icon: TheaterIcon },
+    { route: 'bridge', title: 'Language Bridge', subtitle: `${memory.profile.nativeLanguage} to natural English`, icon: LanguagesIcon },
+    { route: 'pronunciation', title: 'Pronunciation Lab', subtitle: 'Clarity & word-alignment practice', icon: WaveformIcon },
+    { route: 'grammar', title: 'Grammar Studio', subtitle: 'Personalized lessons & drills', icon: SpellCheckIcon },
+    { route: 'vocabulary', title: 'Vocabulary Vault', subtitle: `${learningMemory.vocabulary.length} saved · ${dueVocabCount} due`, icon: BookIcon },
+    { route: 'mistakes', title: 'Mistake Memory', subtitle: `${learningMemory.mistakes.length} tracked concepts`, icon: BrainIcon },
   ];
+
+  const handleRecAction = (rec: (typeof recommendations)[number]) => {
+    if (rec.type === 'grammar') {
+      onOpenGrammarTopic(rec.targetId);
+      return;
+    }
+    if (rec.type === 'roleplay' && onOpenRoleplayScenario) {
+      onOpenRoleplayScenario(rec.targetId);
+      return;
+    }
+    onNavigate(rec.route);
+  };
 
   return (
     <div className="space-y-5">
@@ -171,11 +216,118 @@ export function DashboardPage({
         </Card>
       </div>
 
-      {/* Scenarios & Recent Conversations */}
+      {/* Personalized Learning Pathways & Adaptive Difficulty */}
+      <Card className="space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-[#172335]">Personalized Learning Pathways</h2>
+            <p className="text-xs text-[#657080]">
+              Optional flexible study tracks connecting Roleplay, Grammar, Vocabulary, Bridge, and Pronunciation. Switch or leave anytime.
+            </p>
+          </div>
+          {activePathway && onSelectPathway && (
+            <Button variant="ghost" size="sm" onClick={() => onSelectPathway(null)}>
+              Leave Pathway
+            </Button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {LEARNING_PATHWAYS.map((pw) => {
+            const selected = activePathway?.id === pw.id;
+            return (
+              <button
+                key={pw.id}
+                type="button"
+                onClick={() => onSelectPathway?.(pw.id)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                  selected
+                    ? 'border-[#007D80] bg-[#E6F3F3] text-[#005D60]'
+                    : 'border-[#E0DCD5] bg-[#FFFFFF] text-[#4E5A6A] hover:bg-[#FAF8F4]'
+                }`}
+              >
+                {pw.title}
+              </button>
+            );
+          })}
+        </div>
+
+        {activePathway ? (
+          <div className="space-y-3 rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-[#172335]">{activePathway.title}</p>
+                <p className="text-xs text-[#657080]">{activePathway.description}</p>
+              </div>
+              <Badge tone="cyan">
+                {activePathway.activities.filter((a) => completedIds.has(a.id)).length} / {activePathway.activities.length} Completed
+              </Badge>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {activePathway.activities.map((act) => {
+                const done = completedIds.has(act.id);
+                return (
+                  <div
+                    key={act.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#E0DCD5] bg-[#FFFFFF] px-3.5 py-2.5"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={done}
+                        onChange={() => onTogglePathwayActivity?.(act.id)}
+                        className="h-4 w-4 rounded accent-[#007D80]"
+                      />
+                      <span className={done ? 'text-[#657080] line-through' : 'font-medium text-[#172335]'}>
+                        {act.title}
+                      </span>
+                    </label>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        if (act.kind === 'roleplay' && onOpenRoleplayScenario) {
+                          onOpenRoleplayScenario(act.targetId);
+                        } else if (act.kind === 'grammar') {
+                          onOpenGrammarTopic(act.targetId);
+                        } else {
+                          onNavigate(act.moduleRoute);
+                        }
+                      }}
+                    >
+                      Open
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-[#657080]">
+            Select any pathway above for a suggested set of practice activities, or jump straight into any studio below.
+          </p>
+        )}
+
+        {diffEval.sufficientEvidence &&
+          diffEval.recommendedDifficulty !== (adaptiveMemory?.difficultyOverride || memory.profile.englishLevel) &&
+          onApplyDifficultyOverride && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#007D80]/40 bg-[#E6F3F3]/45 px-4 py-2.5 text-xs">
+              <span className="text-[#172335]">
+                <strong className="font-semibold">Difficulty note: </strong>
+                {diffEval.reason}
+              </span>
+              <Button size="sm" onClick={() => onApplyDifficultyOverride(diffEval.recommendedDifficulty)}>
+                Try {diffEval.recommendedDifficulty} Roleplays
+              </Button>
+            </div>
+          )}
+      </Card>
+
+      {/* Recommendations & Recent Conversations */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="min-w-0 space-y-3 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-[#172335]">Personalized Learning Actions</h2>
+            <h2 className="text-base font-semibold text-[#172335]">Daily Adaptive Practice</h2>
             <div className="flex flex-wrap gap-1.5 text-[11px]">
               <Badge tone="cyan">{learningMemory.vocabulary.length} vocab</Badge>
               <Badge tone={dueVocabCount > 0 ? 'amber' : 'slate'}>{dueVocabCount} due</Badge>
@@ -192,21 +344,14 @@ export function DashboardPage({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="text-sm font-semibold text-[#172335]">{rec.title}</p>
-                    <Badge tone={rec.personalized ? 'emerald' : 'slate'}>
-                      {rec.personalized ? 'Personalized' : 'Optional Starter'}
+                    <Badge tone={rec.isPersonalized ? 'emerald' : 'slate'}>
+                      {rec.isPersonalized ? 'Personalized' : 'Starter Suggestion'}
                     </Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-[#657080]">{rec.reason}</p>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      rec.type === 'grammar'
-                        ? onOpenGrammarTopic(rec.targetId)
-                        : onNavigate(rec.route)
-                    }
-                  >
+                  <Button size="sm" onClick={() => handleRecAction(rec)}>
                     Continue
                   </Button>
                   <Button
@@ -252,7 +397,8 @@ export function DashboardPage({
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-[#172335]">
-                      {sess.tutorName} · {formatDuration(sess.durationSeconds)}
+                      {sess.tutorName}
+                      {sess.roleplayContext ? ` · ${sess.roleplayContext.scenarioTitle}` : ''} · {formatDuration(sess.durationSeconds)}
                     </p>
                     <p className="text-xs text-[#657080]">
                       {new Date(sess.startedAt).toLocaleString()} · {sess.transcripts.length} turns
@@ -268,12 +414,12 @@ export function DashboardPage({
         </Card>
       </div>
 
-      {/* Quick access to Educational Modules */}
+      {/* Practice Studios */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-[#172335]">Practice Studios</h2>
           <span className="text-xs text-[#657080]">
-            Structured workspaces ready · Advanced module AI engines planned for Phase E
+            All E1–E5 intelligent communication studios active
           </span>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -295,7 +441,7 @@ export function DashboardPage({
                     <p className="text-xs text-[#657080]">{mod.subtitle}</p>
                   </div>
                 </div>
-                {mod.activeNow ? <Badge tone="cyan">Active</Badge> : <PhaseEBadge />}
+                <Badge tone="cyan">Active</Badge>
               </button>
             );
           })}

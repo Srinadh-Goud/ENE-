@@ -177,6 +177,7 @@ export function buildValidatedFeedbackRecord({
   interactionMode = 'voice',
   analytics = null,
   modelName = null,
+  scenarioLabel = null,
   consent = {
     transcriptConsent: true,
     analyticsConsent: true,
@@ -435,7 +436,7 @@ export function buildValidatedFeedbackRecord({
     unavailableReason: null,
     correctionModeUsed: correctionMode,
     nativeLanguageUsed: nativeLanguage,
-    scenarioLabel: inferScenarioLabel(profile),
+    scenarioLabel: cleanStr(scenarioLabel, 120) || inferScenarioLabel(profile),
     conversationSummary,
     strengths,
     grammarCorrections,

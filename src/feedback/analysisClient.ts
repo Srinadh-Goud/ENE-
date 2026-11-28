@@ -1,4 +1,5 @@
 import type { LearnerProfile } from '../../shared/personalization.mjs';
+import type { RoleplayRuntimeContext } from '../../shared/roleplayAndAdaptive.mjs';
 import type { SessionAnalyticsRecord } from '../analytics/types.ts';
 import type { SessionFeedbackRecord } from './types.ts';
 import type { TranscriptEntry } from '../types/voice.ts';
@@ -9,6 +10,7 @@ export interface AnalyzeSessionRequest {
   profile: LearnerProfile;
   transcripts: TranscriptEntry[];
   analytics: SessionAnalyticsRecord | null;
+  roleplayContext?: RoleplayRuntimeContext | null;
   consent: {
     transcriptConsent: boolean;
     analyticsConsent: boolean;
@@ -58,6 +60,7 @@ export async function requestSessionEducationalFeedback(
         },
         transcripts: req.transcripts,
         analytics: req.analytics,
+        roleplayContext: req.roleplayContext ?? null,
         consent: req.consent,
       }),
     });

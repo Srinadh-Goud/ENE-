@@ -10,6 +10,7 @@ import {
   type TutorId,
 } from '../../shared/personalization.mjs';
 import { DiagnosticsPanel } from '../components/DiagnosticsPanel.tsx';
+import type { RoleplayRuntimeContext } from '../../shared/roleplayAndAdaptive.mjs';
 import { SessionAnalyticsCard } from '../components/analytics/SessionAnalyticsCard.tsx';
 import { SessionFeedbackCard } from '../components/feedback/SessionFeedbackCard.tsx';
 import type { InteractionModality, SessionAnalyticsRecord } from '../analytics/types.ts';
@@ -45,6 +46,7 @@ interface LiveRoomPageProps {
   isCallActive: boolean;
   activeCallProfile: LearnerProfile | null;
   storedProfile: LearnerProfile;
+  activeRoleplayContext?: RoleplayRuntimeContext | null;
   latestAnalytics?: {
     record: SessionAnalyticsRecord;
     cloudSynced: boolean;
@@ -115,6 +117,7 @@ export function LiveRoomPage({
   isCallActive,
   activeCallProfile,
   storedProfile,
+  activeRoleplayContext = null,
   latestAnalytics,
   latestFeedback,
   onRetryFeedback,
@@ -288,6 +291,11 @@ export function LiveRoomPage({
             <Badge tone="amber">
               <EyeIcon className="h-3 w-3" />
               Visual Awareness Active
+            </Badge>
+          )}
+          {activeRoleplayContext && (
+            <Badge tone="cyan">
+              Roleplay: {activeRoleplayContext.title} ({activeRoleplayContext.difficulty})
             </Badge>
           )}
         </div>

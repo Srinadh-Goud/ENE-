@@ -1,6 +1,7 @@
 import type { LearnerProfile } from '../../shared/personalization.mjs';
 import type { LearningMemoryState } from '../learning/types.ts';
 import type { E4PracticeMemoryState } from '../practice/types.ts';
+import type { E5AdaptiveMemoryState } from '../roleplay/types.ts';
 import {
   generatePseudonymousParticipantId,
   type LearnerMemoryState,
@@ -142,6 +143,32 @@ export async function clearRemotePracticeState(
   scope: 'bridge' | 'pronunciation' | 'all' = 'all'
 ): Promise<{ cleared: boolean }> {
   return authFetch(`/api/practice/state?scope=${encodeURIComponent(scope)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchRemoteAdaptiveState(accessToken: string): Promise<{
+  cloudReady: boolean;
+  state: E5AdaptiveMemoryState | null;
+}> {
+  return authFetch('/api/adaptive/state', accessToken);
+}
+
+export async function saveRemoteAdaptiveState(
+  accessToken: string,
+  payload: { state: E5AdaptiveMemoryState; educationalMemoryConsent: boolean }
+): Promise<{ cloudSynced: boolean; error?: string }> {
+  return authFetch('/api/adaptive/state', accessToken, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function clearRemoteAdaptiveState(
+  accessToken: string,
+  scope: 'roleplays' | 'custom' | 'all' = 'all'
+): Promise<{ cleared: boolean }> {
+  return authFetch(`/api/adaptive/state?scope=${encodeURIComponent(scope)}`, accessToken, {
     method: 'DELETE',
   });
 }

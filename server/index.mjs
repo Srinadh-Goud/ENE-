@@ -14,6 +14,7 @@ import { LiveSessionBridge } from './provider/liveSessionBridge.mjs';
 import { EducationalAnalysisService } from './education/educationalAnalyzer.mjs';
 import { LearningPracticeService } from './education/learningPracticeService.mjs';
 import { BridgeAndPronunciationService } from './education/bridgeAndPronunciationService.mjs';
+import { RoleplayService } from './education/roleplayService.mjs';
 
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
@@ -96,6 +97,7 @@ export async function createAppServer({
   educationalAnalyzer = null,
   learningPracticeService = null,
   bridgePracticeService = null,
+  roleplayService = null,
 } = {}) {
   const env = loadEnvironment();
   const listenPort = port ?? env.port;
@@ -108,6 +110,8 @@ export async function createAppServer({
   const bridgeAndPronunciationService =
     bridgePracticeService ??
     new BridgeAndPronunciationService({ apiKey: env.apiKey, apiVersion: env.apiVersion });
+  const customRoleplayService =
+    roleplayService ?? new RoleplayService({ apiKey: env.apiKey, apiVersion: env.apiVersion });
 
   const guestLimiter = new SlidingWindowRateLimiter({
     maxRequests: auth.env.guestMaxSessionsPerHour,
@@ -442,6 +446,54 @@ export async function createAppServer({
         const urlObj = new URL(req.url || '/api/practice/state', 'http://localhost');
         const scope = urlObj.searchParams.get('scope') || 'all';
         const cleared = await auth.clearPracticeState(userClient, user.id, scope);
+        sendJson(res, 200, cleared);
+        return;
+      }
+
+      if (urlPath === '/api/roleplay/custom-scenario' && method === 'POST') {
+        const bearer = extractBearerToken(req.headers.authorization);
+        const body = await readJsonBody(req);
+        const clientIp =
+          req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+          req.socket.remoteAddress ||
+          'local';
+        if (bearer) {
+          const { user } = await auth.verifyToken(bearer);
+          const rate = userAnalysisLimiter.checkAndConsume(user.id);
+          if (!rate.allowed) {
+            throw new AuthError(429, 'RATE_LIMITED', `Rate limit reached. Try again in ${rate.retryAfterSeconds}s.`);
+          }
+        } else {
+          const rate = guestAnalysisLimiter.checkAndConsume(clientIp);
+          if (!rate.allowed) {
+            throw new AuthError(429, 'GUEST_RATE_LIMITED', 'Guest scenario limit reached. Sign in or try again shortly.');
+          }
+        }
+        const generated = await customRoleplayService.generateCustomScenario(body || {});
+        sendJson(res, 200, generated);
+        return;
+      }
+
+      if (urlPath === '/api/adaptive/state' && method === 'GET') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const resState = await auth.getAdaptiveRoleplayState(userClient, user.id);
+        sendJson(res, 200, resState);
+        return;
+      }
+
+      if (urlPath === '/api/adaptive/state' && method === 'PUT') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const body = await readJsonBody(req);
+        const saved = await auth.saveAdaptiveRoleplayState(userClient, user.id, body);
+        sendJson(res, 200, saved);
+        return;
+      }
+
+      if (urlPath === '/api/adaptive/state' && method === 'DELETE') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const urlObj = new URL(req.url || '/api/adaptive/state', 'http://localhost');
+        const scope = urlObj.searchParams.get('scope') || 'all';
+        const cleared = await auth.clearAdaptiveRoleplayState(userClient, user.id, scope);
         sendJson(res, 200, cleared);
         return;
       }

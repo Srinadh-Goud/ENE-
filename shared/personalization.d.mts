@@ -1,3 +1,5 @@
+import type { RoleplayRuntimeContext } from './roleplayAndAdaptive.d.mts';
+
 export type NativeLanguage = 'Telugu' | 'Tamil' | 'Hindi' | 'Kannada' | 'Malayalam' | 'English';
 
 export type EnglishLevelId = 'Beginner' | 'Intermediate' | 'Advanced';
@@ -53,6 +55,11 @@ export interface PersonalizationPayload {
     practiceVocabulary: string[];
     recentImprovements: string[];
   } | null;
+  roleplayContext?: RoleplayRuntimeContext | null;
+  adaptiveContext?: {
+    activePathwayTitle?: string | null;
+    currentObjective?: string | null;
+  } | null;
 }
 
 export const NATIVE_LANGUAGES: NativeLanguage[];
@@ -71,6 +78,11 @@ export function sanitizeObservations(rawObservations: unknown): string[];
 export function buildTutorSystemInstruction(
   rawProfile: Partial<LearnerProfile> | unknown,
   rawObservations?: string[],
-  rawEducationalMemory?: PersonalizationPayload['educationalMemory']
+  rawEducationalMemory?: PersonalizationPayload['educationalMemory'],
+  rawRoleplayContext?: PersonalizationPayload['roleplayContext'],
+  rawAdaptiveContext?: PersonalizationPayload['adaptiveContext']
 ): string;
-export function buildGreetingPrompt(rawProfile: Partial<LearnerProfile> | unknown): string;
+export function buildGreetingPrompt(
+  rawProfile: Partial<LearnerProfile> | unknown,
+  rawRoleplayContext?: PersonalizationPayload['roleplayContext']
+): string;
