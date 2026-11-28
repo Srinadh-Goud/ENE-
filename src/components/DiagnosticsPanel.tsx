@@ -58,6 +58,43 @@ export function DiagnosticsPanel({ diagnostics, onCopyReport }: DiagnosticsPanel
     },
   ];
 
+  const isDev = Boolean(import.meta.env?.DEV);
+  const devRows: Array<{ label: string; value: string }> = isDev
+    ? [
+        {
+          label: 'WS handshake latency',
+          value: diagnostics.wsConnectMs != null ? `${diagnostics.wsConnectMs} ms` : 'Pending',
+        },
+        {
+          label: 'Model resolution latency',
+          value:
+            diagnostics.modelResolutionMs != null ? `${diagnostics.modelResolutionMs} ms` : 'Pending',
+        },
+        {
+          label: 'First partial transcript latency',
+          value:
+            diagnostics.firstPartialTranscriptMs != null
+              ? `${diagnostics.firstPartialTranscriptMs} ms`
+              : 'Pending',
+        },
+        {
+          label: 'Average response latency',
+          value:
+            diagnostics.avgResponseLatencyMs != null
+              ? `${diagnostics.avgResponseLatencyMs} ms`
+              : 'Not measured yet',
+        },
+        {
+          label: 'Audio chunk cadence',
+          value: `${diagnostics.chunkCadenceMs ?? 40} ms`,
+        },
+        {
+          label: 'WS backpressure / dropped chunks',
+          value: `${diagnostics.wsBufferedBytes ?? 0} B / ${diagnostics.droppedInputChunks ?? 0} dropped`,
+        },
+      ]
+    : [];
+
   return (
     <section className="rounded-2xl border border-[#E0DCD5] bg-[#FFFFFF]">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -84,7 +121,7 @@ export function DiagnosticsPanel({ diagnostics, onCopyReport }: DiagnosticsPanel
       </div>
 
       {expanded && (
-        <div className="border-t border-[#E0DCD5] px-4 py-3">
+        <div className="space-y-4 border-t border-[#E0DCD5] px-4 py-3">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
             {rows.map((row) => (
               <div
@@ -98,6 +135,22 @@ export function DiagnosticsPanel({ diagnostics, onCopyReport }: DiagnosticsPanel
               </div>
             ))}
           </dl>
+
+          {devRows.length > 0 && (
+            <div className="rounded-xl border border-[#E0DCD5] bg-[#F9F7F3] p-3">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#007D80]">
+                Development Pipeline Latency Breakdown (No Secrets / No Transcripts)
+              </p>
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2">
+                {devRows.map((row) => (
+                  <div key={row.label} className="flex items-baseline justify-between gap-3">
+                    <dt className="text-[#657080]">{row.label}</dt>
+                    <dd className="font-mono text-[#172335]">{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -51,6 +51,13 @@ export interface RuntimeDiagnostics {
   tutorName?: string | null;
   voiceName?: string | null;
   videoFramesSent?: number;
+  wsConnectMs?: number | null;
+  modelResolutionMs?: number | null;
+  firstPartialTranscriptMs?: number | null;
+  avgResponseLatencyMs?: number | null;
+  droppedInputChunks?: number;
+  wsBufferedBytes?: number;
+  chunkCadenceMs?: number;
 }
 
 export interface ControllerSnapshot {
@@ -72,6 +79,7 @@ export type ServerMessage =
       tutorId?: string;
       tutorName?: string;
       voiceName?: string;
+      modelResolutionMs?: number | null;
     }
   | { type: 'provider_ready'; model: string; setupLatencyMs: number | null; resumed?: boolean }
   | { type: 'reconnecting'; attempt: number; maxAttempts: number; reason: string }

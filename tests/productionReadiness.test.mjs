@@ -5,6 +5,9 @@ import { WebSocket } from 'ws';
 import { AuthError, createSupabaseAuthHelper } from '../server/auth/supabaseServer.mjs';
 import { createAppServer } from '../server/index.mjs';
 import { sanitizeErrorMessage } from '../server/provider/liveProbe.mjs';
+import { LiveSessionBridge, resolveVerifiedLiveModel } from '../server/provider/liveSessionBridge.mjs';
+import { ConversationController } from '../src/voice/conversationController.ts';
+import { appendTranscriptDelta } from '../src/voice/transcriptReducer.ts';
 
 function makeStubAuth() {
   return {
@@ -178,4 +181,99 @@ test('saveLearningState uses existing UUID update + insert without partial-index
   });
   assert.equal(pracRes.cloudSynced, true);
   assert.deepEqual(deletedTables, ['bridge_practice_records', 'pronunciation_practice_attempts']);
+});
+
+test('Low-latency optimization: VAD config, 0ms configured model resolution, WS backpressure drop guard, and cumulative transcript reconciliation', async () => {
+  // 1. Explicit configuredModel resolves synchronously without WAN discovery
+  const resolved = await resolveVerifiedLiveModel({
+    apiKey: 'dummy',
+    configuredModel: 'models/gemini-2.5-flash-native-audio-latest',
+  });
+  assert.equal(resolved, 'gemini-2.5-flash-native-audio-latest');
+
+  // 2. LiveSessionBridge sends realtimeInputConfig.automaticActivityDetection & audioStreamEnd
+  let capturedConfig = null;
+  const sentRealtime = [];
+  const wsStub = { readyState: 1, send: () => {}, close: () => {} };
+  const bridge = new LiveSessionBridge({
+    ws: wsStub,
+    apiKey: 'dummy',
+    configuredModel: 'gemini-2.5-flash-native-audio-latest',
+    connectLive: async ({ config, callbacks }) => {
+      capturedConfig = config;
+      setTimeout(() => callbacks.onmessage({ setupComplete: {} }), 5);
+      return {
+        sendClientContent: () => {},
+        sendRealtimeInput: (p) => sentRealtime.push(p),
+        close: () => {},
+      };
+    },
+  });
+  bridge.handleClientMessage(JSON.stringify({ type: 'start', mode: 'guest' }));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(
+    capturedConfig?.realtimeInputConfig?.automaticActivityDetection?.silenceDurationMs,
+    500
+  );
+  assert.equal(
+    capturedConfig?.realtimeInputConfig?.automaticActivityDetection?.endOfSpeechSensitivity,
+    'END_SENSITIVITY_HIGH'
+  );
+  bridge.handleClientMessage(JSON.stringify({ type: 'audio_end' }));
+  assert.equal(sentRealtime.some((p) => p.audioStreamEnd === true), true);
+  bridge.close('test_done');
+
+  // 3. transcriptReducer reconciles multi-word cumulative update while preserving short intentional repeat
+  let tList = [];
+  tList = appendTranscriptDelta(tList, { role: 'user', delta: 'Hello tutor', finished: false, turnId: 2, timestamp: 1 });
+  tList = appendTranscriptDelta(tList, { role: 'user', delta: 'Hello tutor how are you', finished: true, turnId: 2, timestamp: 2 });
+  assert.equal(tList[0].text, 'Hello tutor how are you');
+
+  // 4. ConversationController drops excess queued audio on WS backpressure and finalizes user turn on tutor audio
+  let fakeWs = null;
+  let micCb = null;
+  const ctrl = new ConversationController({
+    analyticsUseWorker: false,
+    createAudioContext: () => ({ state: 'running', resume: async () => {}, close: async () => {} }),
+    createAudioPlayer: () => ({ enqueue: () => {}, interrupt: () => {}, getStatus: () => ({ status: 'idle', activeNodes: 0, generation: 1 }), dispose: () => {} }),
+    createMicCapture: (_ctx, cb) => {
+      micCb = cb;
+      return { start: async () => {}, setMuted: () => {}, setTransmitting: () => {}, isMuted: () => false, stop: () => {} };
+    },
+    createWebSocket: () => {
+      fakeWs = {
+        readyState: 1,
+        bufferedAmount: 128 * 1024, // Simulate congested socket > 64KB
+        sent: [],
+        onopen: null,
+        onmessage: null,
+        onerror: null,
+        onclose: null,
+        send(d) {
+          this.sent.push(JSON.parse(d));
+        },
+        close() {
+          this.readyState = 3;
+        },
+      };
+      setTimeout(() => {
+        fakeWs.onopen?.();
+        fakeWs.onmessage?.({ data: JSON.stringify({ type: 'provider_ready', model: 'm', setupLatencyMs: 5 }) });
+      }, 5);
+      return fakeWs;
+    },
+  });
+
+  await ctrl.startCall(undefined, { mode: 'guest' });
+  await new Promise((r) => setTimeout(r, 25));
+  const audioCountBefore = fakeWs.sent.filter((m) => m.type === 'audio').length;
+  micCb?.onChunk('AAAA', 0.1);
+  assert.equal(fakeWs.sent.filter((m) => m.type === 'audio').length, audioCountBefore);
+  assert.equal(ctrl.getSnapshot().diagnostics.droppedInputChunks, 1);
+
+  // Incoming tutor audio marks active user transcript finalized cleanly
+  fakeWs.onmessage?.({ data: JSON.stringify({ type: 'transcript', role: 'user', delta: 'Hi Maya', finished: false, turnId: 2 }) });
+  fakeWs.onmessage?.({ data: JSON.stringify({ type: 'audio', data: 'AAAA', sampleRate: 24000, turnId: 2 }) });
+  assert.equal(ctrl.getSnapshot().transcripts[0].finalized, true);
+  ctrl.dispose();
 });

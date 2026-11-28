@@ -24,12 +24,19 @@ export function createBrowserAudioPlayer(
   let generation = 0;
   let nextStartTime = 0;
   let disposed = false;
+  let lastLevelEmitAt = 0;
+  let lastQueueStatus: 'idle' | 'playing' = 'idle';
   const activeSources = new Set<AudioBufferSourceNode>();
 
-  const notifyQueue = () => {
+  const notifyQueue = (force = false) => {
     const active = activeSources.size;
-    callbacks.onQueueChange?.(active > 0 ? 'playing' : 'idle', active);
+    const status = active > 0 ? 'playing' : 'idle';
+    if (force || status !== lastQueueStatus) {
+      lastQueueStatus = status;
+      callbacks.onQueueChange?.(status, active);
+    }
     if (active === 0) {
+      lastLevelEmitAt = 0;
       callbacks.onLevel?.(0);
     }
   };
@@ -54,7 +61,7 @@ export function createBrowserAudioPlayer(
 
     const now = audioContext.currentTime;
     if (nextStartTime < now) {
-      nextStartTime = now + 0.02;
+      nextStartTime = now + 0.015;
     }
 
     const scheduledAt = nextStartTime;
@@ -62,7 +69,11 @@ export function createBrowserAudioPlayer(
 
     activeSources.add(source);
     notifyQueue();
-    callbacks.onLevel?.(computeRms(samples));
+    const wallNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (wallNow - lastLevelEmitAt >= 55) {
+      lastLevelEmitAt = wallNow;
+      callbacks.onLevel?.(computeRms(samples));
+    }
 
     source.onended = () => {
       activeSources.delete(source);
@@ -99,7 +110,7 @@ export function createBrowserAudioPlayer(
         // Ignore
       }
     }
-    notifyQueue();
+    notifyQueue(true);
   };
 
   const getStatus = () => ({

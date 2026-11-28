@@ -171,7 +171,7 @@ export function LiveRoomPage({
 
   useEffect(() => {
     if (showTranscript) {
-      transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      transcriptEndRef.current?.scrollIntoView({ behavior: 'auto' });
     }
   }, [snapshot.transcripts, showTranscript]);
 

@@ -11,7 +11,7 @@ import {
   isResearcherAuthorized,
 } from './auth/supabaseServer.mjs';
 import { PROJECT_ROOT, loadEnvironment, sanitizeErrorMessage } from './provider/liveProbe.mjs';
-import { LiveSessionBridge } from './provider/liveSessionBridge.mjs';
+import { LiveSessionBridge, warmLiveModelCache } from './provider/liveSessionBridge.mjs';
 import { EducationalAnalysisService } from './education/educationalAnalyzer.mjs';
 import { LearningPracticeService } from './education/learningPracticeService.mjs';
 import { BridgeAndPronunciationService } from './education/bridgeAndPronunciationService.mjs';
@@ -686,7 +686,16 @@ export async function createAppServer({
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_WS_PAYLOAD_BYTES,
+    perMessageDeflate: false,
   });
+
+  if (env.hasApiKey) {
+    warmLiveModelCache({
+      apiKey: env.apiKey,
+      apiVersion: env.apiVersion,
+      configuredModel: env.configuredModel,
+    });
+  }
 
   server.on('upgrade', (request, socket, head) => {
     const reqUrl = (request.url || '').split('?')[0];

@@ -17,6 +17,7 @@ import { appendTranscriptDelta, finalizeTurnTranscripts } from './transcriptRedu
 
 export interface WebSocketLike {
   readyState: number;
+  bufferedAmount?: number;
   onopen: ((ev?: unknown) => void) | null;
   onmessage: ((ev: { data: string }) => void) | null;
   onerror: ((ev?: unknown) => void) | null;
@@ -63,6 +64,9 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 15000;
 const DEFAULT_GREETING_TIMEOUT_MS = 15000;
 const DEFAULT_RESPONSE_TIMEOUT_MS = 15000;
 const DEFAULT_INTERRUPTED_PULSE_MS = 400;
+const LEVEL_EMIT_INTERVAL_MS = 60;
+const MAX_WS_BUFFERED_BYTES = 64 * 1024;
+const AUDIO_CHUNK_CADENCE_MS = 40;
 
 function createInitialDiagnostics(): RuntimeDiagnostics {
   return {
@@ -90,6 +94,13 @@ function createInitialDiagnostics(): RuntimeDiagnostics {
     tutorName: null,
     voiceName: null,
     videoFramesSent: 0,
+    wsConnectMs: null,
+    modelResolutionMs: null,
+    firstPartialTranscriptMs: null,
+    avgResponseLatencyMs: null,
+    droppedInputChunks: 0,
+    wsBufferedBytes: 0,
+    chunkCadenceMs: AUDIO_CHUNK_CADENCE_MS,
   };
 }
 
@@ -139,7 +150,11 @@ export class ConversationController {
   private interruptedTimer: ReturnType<typeof setTimeout> | null = null;
 
   private greetingRequestedAt: number | null = null;
+  private wsConnectStartedAt: number | null = null;
+  private turnSpeechFirstChunkAt: number | null = null;
   private userSpeechAt: number | null = null;
+  private responseLatencySamples: number[] = [];
+  private lastLevelEmitAt = 0;
   private pendingTurnComplete = false;
   private activeTurnId = 1;
   private micMuted = false;
@@ -150,6 +165,14 @@ export class ConversationController {
 
   constructor(deps: ControllerDeps = {}) {
     this.deps = deps;
+  }
+
+  private emitLevelThrottled(): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.lastLevelEmitAt >= LEVEL_EMIT_INTERVAL_MS) {
+      this.lastLevelEmitAt = now;
+      this.emit();
+    }
   }
 
   subscribe(listener: (snapshot: ControllerSnapshot) => void): () => void {
@@ -305,7 +328,11 @@ export class ConversationController {
     this.micMuted = false;
     this.micInitialized = false;
     this.greetingRequestedAt = null;
+    this.wsConnectStartedAt = Date.now();
+    this.turnSpeechFirstChunkAt = null;
     this.userSpeechAt = null;
+    this.responseLatencySamples = [];
+    this.lastLevelEmitAt = 0;
     this.pendingTurnComplete = false;
     this.activeTurnId = 1;
     this.callStartedAt = Date.now();
@@ -363,7 +390,7 @@ export class ConversationController {
           onLevel: (rms) => {
             if (myEpoch !== this.epoch) return;
             this.tutorLevel = rms;
-            this.emit();
+            this.emitLevelThrottled();
           },
           onDrain: () => {
             if (myEpoch !== this.epoch) return;
@@ -381,7 +408,7 @@ export class ConversationController {
           onLevel: (rms) => {
             if (myEpoch !== this.epoch) return;
             this.tutorLevel = rms;
-            this.emit();
+            this.emitLevelThrottled();
           },
           onDrain: () => {
             if (myEpoch !== this.epoch) return;
@@ -410,6 +437,7 @@ export class ConversationController {
 
     const wsUrl = (this.deps.getWsUrl ?? defaultWsUrl)();
     let ws: WebSocketLike;
+    this.wsConnectStartedAt = Date.now();
     try {
       ws = this.deps.createWebSocket
         ? this.deps.createWebSocket(wsUrl)
@@ -424,6 +452,9 @@ export class ConversationController {
     ws.onopen = () => {
       if (myEpoch !== this.epoch) return;
       this.diagnostics.backendAvailable = 'reachable';
+      if (this.wsConnectStartedAt !== null) {
+        this.diagnostics.wsConnectMs = Date.now() - this.wsConnectStartedAt;
+      }
       const payload: Record<string, unknown> = { type: 'start' };
       if (personalization) {
         payload.personalization = personalization;
@@ -480,6 +511,20 @@ export class ConversationController {
       return;
     }
 
+    const buffered = typeof this.ws.bufferedAmount === 'number' ? this.ws.bufferedAmount : 0;
+    this.diagnostics.wsBufferedBytes = buffered;
+    if (buffered > MAX_WS_BUFFERED_BYTES) {
+      this.diagnostics.droppedInputChunks = (this.diagnostics.droppedInputChunks ?? 0) + 1;
+      if (pcmBuffer) {
+        this.analyticsSession?.ingestMicChunk(pcmBuffer, rms);
+      }
+      return;
+    }
+
+    if (this.turnSpeechFirstChunkAt === null && this.state === 'LISTENING' && rms >= 0.018) {
+      this.turnSpeechFirstChunkAt = Date.now();
+    }
+
     this.ws.send(
       JSON.stringify({
         type: 'audio',
@@ -491,7 +536,6 @@ export class ConversationController {
     if (pcmBuffer) {
       this.analyticsSession?.ingestMicChunk(pcmBuffer, rms);
     }
-    this.emit();
   }
 
   private handleServerMessage(myEpoch: number, msg: ServerMessage) {
@@ -505,6 +549,7 @@ export class ConversationController {
         this.diagnostics.tutorId = msg.tutorId ?? null;
         this.diagnostics.tutorName = msg.tutorName ?? null;
         this.diagnostics.voiceName = msg.voiceName ?? null;
+        this.diagnostics.modelResolutionMs = msg.modelResolutionMs ?? null;
         this.emit();
         break;
       }
@@ -580,10 +625,19 @@ export class ConversationController {
         } else if (this.userSpeechAt !== null) {
           const latency = Date.now() - this.userSpeechAt;
           this.diagnostics.lastResponseLatencyMs = latency;
+          this.responseLatencySamples.push(latency);
+          const avg = Math.round(
+            this.responseLatencySamples.reduce((a, b) => a + b, 0) /
+              this.responseLatencySamples.length
+          );
+          this.diagnostics.avgResponseLatencyMs = avg;
           this.analyticsSession?.recordResponseLatency(latency);
           this.userSpeechAt = null;
         }
 
+        // Mark any pending user utterance finalized cleanly once tutor starts responding
+        this.transcripts = finalizeTurnTranscripts(this.transcripts, msg.turnId, { role: 'user' });
+        this.turnSpeechFirstChunkAt = null;
         this.activeTurnId = msg.turnId;
         this.pendingTurnComplete = false;
         this.diagnostics.outputChunksReceived += 1;
@@ -591,12 +645,17 @@ export class ConversationController {
         if (this.state !== 'SPEAKING') {
           this.setState('SPEAKING');
         } else {
-          this.emit();
+          this.emitLevelThrottled();
         }
         break;
       }
 
       case 'transcript': {
+        if (msg.role === 'tutor') {
+          this.transcripts = finalizeTurnTranscripts(this.transcripts, msg.turnId, {
+            role: 'user',
+          });
+        }
         this.transcripts = appendTranscriptDelta(this.transcripts, {
           role: msg.role,
           delta: msg.delta,
@@ -606,7 +665,11 @@ export class ConversationController {
         });
 
         if (msg.role === 'user') {
-          this.userSpeechAt = Date.now();
+          const now = Date.now();
+          if (this.turnSpeechFirstChunkAt !== null && this.diagnostics.firstPartialTranscriptMs === null) {
+            this.diagnostics.firstPartialTranscriptMs = Math.max(0, now - this.turnSpeechFirstChunkAt);
+          }
+          this.userSpeechAt = now;
           if (msg.finished && this.state === 'LISTENING') {
             this.enterThinking(myEpoch);
             return;
@@ -708,7 +771,7 @@ export class ConversationController {
           onLevel: (rms) => {
             if (myEpoch !== this.epoch) return;
             this.micLevel = rms;
-            this.emit();
+            this.emitLevelThrottled();
           },
           onError: (err) => {
             if (myEpoch !== this.epoch) return;
@@ -720,7 +783,7 @@ export class ConversationController {
           onLevel: (rms) => {
             if (myEpoch !== this.epoch) return;
             this.micLevel = rms;
-            this.emit();
+            this.emitLevelThrottled();
           },
           onError: (err) => {
             if (myEpoch !== this.epoch) return;
@@ -774,6 +837,13 @@ export class ConversationController {
     this.mic?.setMuted(this.micMuted);
     if (this.micMuted) {
       this.micLevel = 0;
+      if (this.ws && this.ws.readyState === 1 && this.diagnostics.providerReady) {
+        try {
+          this.ws.send(JSON.stringify({ type: 'audio_end' }));
+        } catch {
+          // Ignore non-fatal audio_end send error
+        }
+      }
     }
     this.syncAnalyticsState();
     this.emit();

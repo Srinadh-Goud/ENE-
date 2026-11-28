@@ -1,5 +1,5 @@
 const TARGET_SAMPLE_RATE = 16000;
-const CHUNK_SAMPLES = 512; // 32ms at 16kHz
+const CHUNK_SAMPLES = 640; // 40ms at 16kHz — balances sub-50ms capture latency with low WS frame overhead
 
 class PcmCaptureWorkletProcessor extends AudioWorkletProcessor {
   constructor() {

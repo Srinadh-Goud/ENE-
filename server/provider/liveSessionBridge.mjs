@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
-import { Modality } from '@google/genai';
+import { EndSensitivity, Modality, StartSensitivity } from '@google/genai';
 import {
   DEFAULT_OUTPUT_SAMPLE_RATE,
   createGenAIClient,
   discoverLiveModels,
+  normalizeModelName,
   parsePcmSampleRate,
   sanitizeErrorMessage,
 } from './liveProbe.mjs';
@@ -23,14 +24,29 @@ const SETUP_TIMEOUT_MS = 15000;
 const GREETING_TIMEOUT_MS = 15000;
 const MODEL_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_RECONNECT_ATTEMPTS = 2;
+const DEFAULT_VAD_SILENCE_MS = 500;
+const DEFAULT_VAD_PREFIX_PADDING_MS = 120;
 
 let cachedModelSelection = null;
 
 /**
- * Resolve the verified Live native-audio model using Phase A discovery, caching
- * briefly to avoid excessive models.list calls on consecutive calls.
+ * Resolve the verified Live native-audio model.
+ * Uses an explicitly configured model immediately (0 ms WAN penalty) and caches
+ * discovery results across calls to avoid repeating models.list() lookups.
  */
-export async function resolveVerifiedLiveModel({ apiKey, apiVersion = null, configuredModel = null }) {
+export async function resolveVerifiedLiveModel({
+  apiKey,
+  apiVersion = null,
+  configuredModel = null,
+  skipDirectConfig = false,
+}) {
+  const direct = !skipDirectConfig && typeof configuredModel === 'string'
+    ? normalizeModelName(configuredModel)
+    : '';
+  if (direct) {
+    return direct;
+  }
+
   const now = Date.now();
   if (
     cachedModelSelection &&
@@ -57,6 +73,11 @@ export async function resolveVerifiedLiveModel({ apiKey, apiVersion = null, conf
     resolvedAt: now,
   };
   return selected;
+}
+
+export function warmLiveModelCache({ apiKey, apiVersion = null, configuredModel = null } = {}) {
+  if (!apiKey || configuredModel) return;
+  void resolveVerifiedLiveModel({ apiKey, apiVersion, configuredModel }).catch(() => undefined);
 }
 
 export function clearResolvedModelCache() {
@@ -198,6 +219,7 @@ export class LiveSessionBridge {
       }
     }
 
+    const resolveStart = Date.now();
     try {
       this.model = await this.resolveModel({
         apiKey: this.apiKey,
@@ -208,6 +230,7 @@ export class LiveSessionBridge {
       this.fail(err);
       return;
     }
+    const modelResolutionMs = Date.now() - resolveStart;
 
     if (this.closed) return;
 
@@ -221,6 +244,7 @@ export class LiveSessionBridge {
       tutorId: tutor.id,
       tutorName: tutor.name,
       voiceName: tutor.voiceName,
+      modelResolutionMs,
     });
 
     await this.connectProviderSession(null);
@@ -286,6 +310,13 @@ export class LiveSessionBridge {
     };
 
     try {
+      const vadSilenceMs =
+        Number.parseInt(process.env.GEMINI_VAD_SILENCE_MS || String(DEFAULT_VAD_SILENCE_MS), 10) ||
+        DEFAULT_VAD_SILENCE_MS;
+      const vadPrefixMs =
+        Number.parseInt(process.env.GEMINI_VAD_PREFIX_MS || String(DEFAULT_VAD_PREFIX_PADDING_MS), 10) ||
+        DEFAULT_VAD_PREFIX_PADDING_MS;
+
       const config = {
         responseModalities: [Modality.AUDIO],
         speechConfig: {
@@ -297,6 +328,15 @@ export class LiveSessionBridge {
         },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
+        realtimeInputConfig: {
+          automaticActivityDetection: {
+            disabled: false,
+            startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+            prefixPaddingMs: vadPrefixMs,
+            silenceDurationMs: vadSilenceMs,
+          },
+        },
         sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
         contextWindowCompression: { slidingWindow: {} },
         systemInstruction: buildTutorSystemInstruction(
@@ -577,6 +617,16 @@ export class LiveSessionBridge {
         });
       } catch (err) {
         this.fail(err);
+      }
+      return;
+    }
+
+    if (msg.type === 'audio_end') {
+      if (!this.setupComplete || !this.session) return;
+      try {
+        this.session.sendRealtimeInput({ audioStreamEnd: true });
+      } catch {
+        // Ignore non-fatal audio_end error
       }
       return;
     }

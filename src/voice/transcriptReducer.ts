@@ -41,7 +41,26 @@ export function appendTranscriptDelta(
   }
 
   const current = entries[activeIdx];
-  const nextText = delta ? `${current.text}${delta}` : current.text;
+  const curTrim = current.text.trim();
+  const deltaTrim = delta.trim();
+
+  let nextText: string;
+  if (!delta) {
+    nextText = current.text;
+  } else if (finished && curTrim.length >= 8 && deltaTrim === curTrim) {
+    // Reconcile full-turn repeat sent on finalization without duplicating multi-word text
+    nextText = current.text;
+  } else if (
+    curTrim.includes(' ') &&
+    deltaTrim.length > curTrim.length &&
+    deltaTrim.startsWith(curTrim)
+  ) {
+    // Cumulative partial update from provider: replace progressive prefix rather than concatenating twice
+    nextText = delta;
+  } else {
+    nextText = `${current.text}${delta}`;
+  }
+
   const updated: TranscriptEntry = {
     ...current,
     text: nextText,
@@ -60,11 +79,15 @@ export function appendTranscriptDelta(
 export function finalizeTurnTranscripts(
   entries: TranscriptEntry[],
   turnId: number,
-  options: { interrupted?: boolean } = {}
+  options: { interrupted?: boolean; role?: TranscriptRole } = {}
 ): TranscriptEntry[] {
   let changed = false;
   const next = entries.map((entry) => {
-    if (entry.turnId === turnId && !entry.finalized) {
+    if (
+      entry.turnId === turnId &&
+      !entry.finalized &&
+      (!options.role || entry.role === options.role)
+    ) {
       changed = true;
       return {
         ...entry,
