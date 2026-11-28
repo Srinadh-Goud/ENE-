@@ -185,6 +185,8 @@ export function createSupabaseAuthHelper(deps = {}) {
       status: s.status,
       analytics: s.analytics_summary ?? null,
       analyticsCloudSynced: Boolean(s.analytics_summary),
+      feedback: s.feedback_summary ?? null,
+      feedbackCloudSynced: Boolean(s.feedback_summary),
       transcripts: Array.isArray(s.conversation_transcripts)
         ? s.conversation_transcripts
             .slice()
@@ -212,6 +214,12 @@ export function createSupabaseAuthHelper(deps = {}) {
       sessionPayload.analytics &&
       typeof sessionPayload.analytics === 'object';
 
+    const wantFeedback =
+      sessionPayload.saveFeedback === true &&
+      sessionPayload.saveTranscripts !== false &&
+      sessionPayload.feedback &&
+      typeof sessionPayload.feedback === 'object';
+
     const row = {
       id: sessionPayload.id,
       user_id: userId,
@@ -226,27 +234,31 @@ export function createSupabaseAuthHelper(deps = {}) {
           ? sessionPayload.observation.slice(0, 200)
           : null,
       ...(wantAnalytics ? { analytics_summary: sessionPayload.analytics } : {}),
+      ...(wantFeedback ? { feedback_summary: sessionPayload.feedback } : {}),
     };
 
     let analyticsPersisted = wantAnalytics;
+    let feedbackPersisted = wantFeedback;
     let { error: sessErr } = await userClient
       .from('conversation_sessions')
       .upsert(row, { onConflict: 'id' });
 
     if (
       sessErr &&
-      wantAnalytics &&
+      (wantAnalytics || wantFeedback) &&
       (sessErr.code === 'PGRST204' ||
         sessErr.code === '42703' ||
-        String(sessErr.message || '').includes('analytics_summary'))
+        String(sessErr.message || '').includes('analytics_summary') ||
+        String(sessErr.message || '').includes('feedback_summary'))
     ) {
-      // Fallback safely if 0003 migration is pending without claiming cloud analytics saved
-      const { analytics_summary: _omitted, ...fallbackRow } = row;
+      // Fallback safely if 0003/0004 migrations are pending without pretending cloud save succeeded
+      const { analytics_summary: _a, feedback_summary: _f, ...fallbackRow } = row;
       const retry = await userClient
         .from('conversation_sessions')
         .upsert(fallbackRow, { onConflict: 'id' });
       sessErr = retry.error;
       analyticsPersisted = false;
+      feedbackPersisted = false;
     }
 
     if (sessErr) {
@@ -277,7 +289,7 @@ export function createSupabaseAuthHelper(deps = {}) {
       }
     }
 
-    return { saved: true, id: row.id, analyticsPersisted };
+    return { saved: true, id: row.id, analyticsPersisted, feedbackPersisted };
   };
 
   const deleteSession = async (userClient, userId, sessionId) => {
@@ -334,6 +346,29 @@ export function createSupabaseAuthHelper(deps = {}) {
     };
   };
 
+  const updateSessionFeedback = async (userClient, userId, sessionId, feedback) => {
+    if (!sessionId || !feedback || typeof feedback !== 'object') {
+      return { feedbackPersisted: false };
+    }
+    const { error } = await userClient
+      .from('conversation_sessions')
+      .update({ feedback_summary: feedback })
+      .eq('id', sessionId)
+      .eq('user_id', userId);
+
+    if (error) {
+      if (
+        error.code === 'PGRST204' ||
+        error.code === '42703' ||
+        String(error.message || '').includes('feedback_summary')
+      ) {
+        return { feedbackPersisted: false };
+      }
+      return { feedbackPersisted: false };
+    }
+    return { feedbackPersisted: true };
+  };
+
   return {
     env,
     verifyToken,
@@ -341,6 +376,7 @@ export function createSupabaseAuthHelper(deps = {}) {
     upsertProfile,
     listSessions,
     saveSession,
+    updateSessionFeedback,
     deleteSession,
     deleteAllSessions,
     deleteAccount,

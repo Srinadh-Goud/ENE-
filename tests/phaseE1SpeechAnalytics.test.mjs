@@ -273,7 +273,7 @@ test('Consent controls block persisted analytics when analyticsConsent=false and
 
   const exportedRaw = exportStudyDataJson(state);
   const exported = JSON.parse(exportedRaw);
-  assert.equal(exported.studySchemaVersion, 2);
+  assert.equal(exported.studySchemaVersion, 3);
   assert.ok(exported.sessions[0].analytics);
   assert.equal(exportedRaw.includes('Sensitive Name'), false);
   assert.equal(exportedRaw.includes('Secret raw speech line'), false);

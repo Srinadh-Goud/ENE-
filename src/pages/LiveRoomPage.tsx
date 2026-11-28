@@ -11,7 +11,9 @@ import {
 } from '../../shared/personalization.mjs';
 import { DiagnosticsPanel } from '../components/DiagnosticsPanel.tsx';
 import { SessionAnalyticsCard } from '../components/analytics/SessionAnalyticsCard.tsx';
+import { SessionFeedbackCard } from '../components/feedback/SessionFeedbackCard.tsx';
 import type { InteractionModality, SessionAnalyticsRecord } from '../analytics/types.ts';
+import type { SessionFeedbackRecord } from '../feedback/types.ts';
 import {
   EyeIcon,
   LanguagesIcon,
@@ -48,7 +50,17 @@ interface LiveRoomPageProps {
     cloudSynced: boolean;
     ephemeralOnly: boolean;
   } | null;
+  latestFeedback?: {
+    sessionId: string;
+    record: SessionFeedbackRecord | null;
+    loading: boolean;
+    error: string | null;
+    cloudSynced: boolean;
+    ephemeralOnly: boolean;
+  } | null;
+  onRetryFeedback?: () => void;
   onDismissLatestAnalytics?: () => void;
+  onDismissLatestFeedback?: () => void;
   onAnalyticsModalityChange?: (opts: { mode?: InteractionModality; videoActive?: boolean }) => void;
   onStartCall: (options?: {
     requireMic?: boolean;
@@ -103,7 +115,10 @@ export function LiveRoomPage({
   activeCallProfile,
   storedProfile,
   latestAnalytics,
+  latestFeedback,
+  onRetryFeedback,
   onDismissLatestAnalytics,
+  onDismissLatestFeedback,
   onAnalyticsModalityChange,
   onStartCall,
   onEndCall,
@@ -819,6 +834,20 @@ export function LiveRoomPage({
           cloudSynced={latestAnalytics.cloudSynced}
           ephemeralOnly={latestAnalytics.ephemeralOnly}
           onDismiss={onDismissLatestAnalytics}
+        />
+      )}
+
+      {/* Post-Session Educational Analysis & Feedback */}
+      {!isCallActive && latestFeedback && (
+        <SessionFeedbackCard
+          feedback={latestFeedback.record}
+          loading={latestFeedback.loading}
+          errorMessage={latestFeedback.error}
+          cloudSynced={latestFeedback.cloudSynced}
+          ephemeralOnly={latestFeedback.ephemeralOnly}
+          canAnalyze={snapshot.transcripts.some((t) => t.role === 'user')}
+          onRetry={onRetryFeedback}
+          onDismiss={onDismissLatestFeedback}
         />
       )}
     </div>

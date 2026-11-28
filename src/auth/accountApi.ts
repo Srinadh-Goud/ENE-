@@ -51,8 +51,13 @@ export async function fetchRemoteSessions(accessToken: string): Promise<Recorded
 export async function saveRemoteSession(
   accessToken: string,
   session: RecordedSession,
-  options: { saveTranscripts: boolean; saveAnalytics?: boolean; observation?: string | null }
-): Promise<{ saved?: boolean; analyticsPersisted?: boolean }> {
+  options: {
+    saveTranscripts: boolean;
+    saveAnalytics?: boolean;
+    saveFeedback?: boolean;
+    observation?: string | null;
+  }
+): Promise<{ saved?: boolean; analyticsPersisted?: boolean; feedbackPersisted?: boolean }> {
   return authFetch('/api/sessions', accessToken, {
     method: 'POST',
     body: JSON.stringify({
@@ -60,6 +65,11 @@ export async function saveRemoteSession(
       saveTranscripts: options.saveTranscripts,
       saveAnalytics: options.saveAnalytics !== false,
       analytics: options.saveAnalytics !== false ? session.analytics ?? null : null,
+      saveFeedback: options.saveFeedback !== false && options.saveTranscripts !== false,
+      feedback:
+        options.saveFeedback !== false && options.saveTranscripts !== false
+          ? session.feedback ?? null
+          : null,
       observation: options.observation ?? null,
     }),
   });
@@ -100,6 +110,7 @@ export function resolveAuthenticatedMemory(
         onboardingCompleted: true,
         transcriptConsent: remoteProfile.transcriptConsent,
         analyticsConsent: guestLocal.analyticsConsent,
+        feedbackConsent: guestLocal.feedbackConsent,
         studyConsent: false,
         participantId: generatePseudonymousParticipantId(),
         sessions: remoteSessions,
@@ -125,6 +136,7 @@ export function resolveAuthenticatedMemory(
       onboardingCompleted: guestLocal.onboardingCompleted,
       transcriptConsent: guestLocal.transcriptConsent,
       analyticsConsent: guestLocal.analyticsConsent,
+      feedbackConsent: guestLocal.feedbackConsent,
       studyConsent: guestLocal.studyConsent,
       participantId: guestLocal.participantId,
       sessions: remoteSessions.length > 0 ? remoteSessions : guestLocal.sessions,

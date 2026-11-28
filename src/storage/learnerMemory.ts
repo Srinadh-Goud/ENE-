@@ -7,6 +7,7 @@ import {
   type TutorId,
 } from '../../shared/personalization.mjs';
 import type { SessionAnalyticsRecord } from '../analytics/types.ts';
+import type { SessionFeedbackRecord } from '../feedback/types.ts';
 import type { TranscriptEntry } from '../types/voice.ts';
 
 export const LEARNER_MEMORY_STORAGE_KEY = 'ene2.learnerMemory.v1';
@@ -24,6 +25,8 @@ export interface RecordedSession {
   transcripts: TranscriptEntry[];
   analytics?: SessionAnalyticsRecord | null;
   analyticsCloudSynced?: boolean;
+  feedback?: SessionFeedbackRecord | null;
+  feedbackCloudSynced?: boolean;
 }
 
 export interface LearnerMemoryState {
@@ -33,6 +36,7 @@ export interface LearnerMemoryState {
   onboardingCompleted: boolean;
   transcriptConsent: boolean;
   analyticsConsent: boolean;
+  feedbackConsent: boolean;
   studyConsent: boolean;
   participantId: string;
   sessions: RecordedSession[];
@@ -74,6 +78,7 @@ export function createInitialMemoryState(): LearnerMemoryState {
     onboardingCompleted: false,
     transcriptConsent: true,
     analyticsConsent: true,
+    feedbackConsent: true,
     studyConsent: false,
     participantId: generatePseudonymousParticipantId(),
     sessions: [],
@@ -107,6 +112,13 @@ function sanitizeRecordedSessions(raw: unknown): RecordedSession[] {
         ? (obj.analytics as SessionAnalyticsRecord)
         : null;
 
+    const sanitizedFeedback =
+      obj.feedback &&
+      typeof obj.feedback === 'object' &&
+      typeof (obj.feedback as SessionFeedbackRecord).feedbackSchemaVersion === 'number'
+        ? (obj.feedback as SessionFeedbackRecord)
+        : null;
+
     valid.push({
       id: obj.id,
       startedAt: obj.startedAt,
@@ -121,6 +133,8 @@ function sanitizeRecordedSessions(raw: unknown): RecordedSession[] {
       transcripts,
       analytics: sanitizedAnalytics,
       analyticsCloudSynced: Boolean(obj.analyticsCloudSynced),
+      feedback: sanitizedFeedback,
+      feedbackCloudSynced: Boolean(obj.feedbackCloudSynced),
     });
   }
   return valid.slice(0, MAX_STORED_SESSIONS);
@@ -146,6 +160,7 @@ export function loadLearnerMemory(storage: StorageLike | null = getDefaultStorag
       onboardingCompleted: Boolean(parsed.onboardingCompleted),
       transcriptConsent: parsed.transcriptConsent !== false,
       analyticsConsent: parsed.analyticsConsent !== false,
+      feedbackConsent: parsed.feedbackConsent !== false,
       studyConsent: Boolean(parsed.studyConsent),
       participantId: sanitizeParticipantId(parsed.participantId),
       sessions: sanitizeRecordedSessions(parsed.sessions),
@@ -167,6 +182,7 @@ export function saveLearnerMemory(
     onboardingCompleted: Boolean(state.onboardingCompleted),
     transcriptConsent: state.transcriptConsent !== false,
     analyticsConsent: state.analyticsConsent !== false,
+    feedbackConsent: state.feedbackConsent !== false,
     studyConsent: Boolean(state.studyConsent),
     participantId: sanitizeParticipantId(state.participantId),
     sessions: sanitizeRecordedSessions(state.sessions),
@@ -299,6 +315,34 @@ export function recordCompletedSession(
   );
 }
 
+export function attachFeedbackToSession(
+  current: LearnerMemoryState,
+  sessionId: string,
+  feedback: SessionFeedbackRecord | null,
+  feedbackCloudSynced = false,
+  storage: StorageLike | null = getDefaultStorage()
+): LearnerMemoryState {
+  if (!feedback || current.feedbackConsent === false || current.transcriptConsent === false) {
+    return current;
+  }
+  const nextSessions = current.sessions.map((s) =>
+    s.id === sessionId
+      ? {
+          ...s,
+          feedback,
+          feedbackCloudSynced: Boolean(feedbackCloudSynced),
+        }
+      : s
+  );
+  return saveLearnerMemory(
+    {
+      ...current,
+      sessions: nextSessions,
+    },
+    storage
+  );
+}
+
 export function deleteRecordedSession(
   current: LearnerMemoryState,
   sessionId: string,
@@ -366,7 +410,7 @@ export function exportStudyDataJson(state: LearnerMemoryState): string {
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
-      studySchemaVersion: 2,
+      studySchemaVersion: 3,
       participantId: state.participantId,
       studyConsent: Boolean(state.studyConsent),
       nativeLanguage: state.profile.nativeLanguage,
@@ -397,6 +441,29 @@ export function exportStudyDataJson(state: LearnerMemoryState): string {
               },
               audioMeasurements: s.analytics.audioMeasurements,
               availability: s.analytics.availability,
+            }
+          : null,
+        educationalFeedbackSummary: s.feedback
+          ? {
+              feedbackSchemaVersion: s.feedback.feedbackSchemaVersion,
+              analysisStatus: s.feedback.analysisStatus,
+              analysisModel: s.feedback.analysisModel,
+              correctionModeUsed: s.feedback.correctionModeUsed,
+              scenarioLabel: s.feedback.scenarioLabel,
+              strengthCount: s.feedback.strengths.length,
+              grammarCorrectionCategories: s.feedback.grammarCorrections.map((g) => ({
+                category: g.category,
+                distinction: g.distinction,
+              })),
+              naturalAlternativesCount: s.feedback.naturalAlternatives.length,
+              vocabularyRecommendationsCount: s.feedback.vocabularyRecommendations.length,
+              contentObservationStatuses: s.feedback.contentObservations.map((c) => ({
+                observationType: c.observationType,
+                factualVerificationStatus: c.factualVerificationStatus,
+              })),
+              improvementPriorityCount: s.feedback.improvementPriorities.length,
+              recommendedExerciseCount: s.feedback.recommendedExercises.length,
+              provenance: s.feedback.provenance,
             }
           : null,
       })),

@@ -38,6 +38,7 @@ interface SettingsPageProps {
   onUpdateProfile: (patch: Partial<LearnerProfile>) => void;
   onToggleTranscriptConsent: (consent: boolean) => void;
   onToggleAnalyticsConsent: (consent: boolean) => void;
+  onToggleFeedbackConsent: (consent: boolean) => void;
   onToggleStudyConsent: (consent: boolean) => void;
   onClearObservations: () => void;
   onClearHistory: () => void;
@@ -57,6 +58,7 @@ export function SettingsPage({
   onUpdateProfile,
   onToggleTranscriptConsent,
   onToggleAnalyticsConsent,
+  onToggleFeedbackConsent,
   onToggleStudyConsent,
   onClearObservations,
   onClearHistory,
@@ -297,6 +299,22 @@ export function SettingsPage({
                 <span className="text-[#657080]">
                   (Stores timing, turn counts, pause metrics, speaking rate, and pitch summary on
                   your sessions. Raw audio and camera video are never stored.)
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2.5 text-[#172335]">
+              <input
+                type="checkbox"
+                checked={memory.feedbackConsent}
+                onChange={(e) => onToggleFeedbackConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#007D80]"
+              />
+              <span>
+                <strong>Save AI educational feedback</strong>{' '}
+                <span className="text-[#657080]">
+                  (Stores grammar corrections, natural alternatives, vocabulary notes, and practice
+                  suggestions alongside your sessions.)
                 </span>
               </span>
             </label>

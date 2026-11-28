@@ -31,6 +31,7 @@ import { OnboardingPage } from './pages/OnboardingPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import {
   appendGenuineObservation,
+  attachFeedbackToSession,
   buildGenuineSessionObservation,
   clearLearnerObservations,
   clearRecordedSessions,
@@ -45,6 +46,8 @@ import {
   type LearnerMemoryState,
 } from './storage/learnerMemory.ts';
 import type { InteractionModality, SessionAnalyticsRecord } from './analytics/types.ts';
+import { requestSessionEducationalFeedback } from './feedback/analysisClient.ts';
+import type { SessionFeedbackRecord } from './feedback/types.ts';
 import type { AppRoute } from './types/navigation.ts';
 import type { ControllerSnapshot } from './types/voice.ts';
 import { CameraController, type CameraSnapshot } from './video/cameraController.ts';
@@ -83,6 +86,15 @@ export default function App() {
     cloudSynced: boolean;
     ephemeralOnly: boolean;
   } | null>(null);
+  const [latestSessionFeedback, setLatestSessionFeedback] = useState<{
+    sessionId: string;
+    record: SessionFeedbackRecord | null;
+    loading: boolean;
+    error: string | null;
+    cloudSynced: boolean;
+    ephemeralOnly: boolean;
+  } | null>(null);
+  const [analyzingHistoryIds, setAnalyzingHistoryIds] = useState<Record<string, boolean>>({});
 
   // Initialize single root Voice & Camera controllers
   useEffect(() => {
@@ -217,6 +229,103 @@ export default function App() {
     }
   }, [isCallActive, cameraSnap.visualAwareness]);
 
+  const runPostSessionAnalysis = useCallback(
+    async (params: {
+      sessionId: string;
+      profile: LearnerProfile;
+      transcripts: ControllerSnapshot['transcripts'];
+      analytics: SessionAnalyticsRecord | null;
+      consent: {
+        transcriptConsent: boolean;
+        analyticsConsent: boolean;
+        feedbackConsent: boolean;
+        studyConsent: boolean;
+      };
+      participantId: string | null;
+      isLatestCall: boolean;
+    }) => {
+      const hasUserWords = params.transcripts.some(
+        (t) => t.role === 'user' && t.text.trim().split(/\s+/).filter(Boolean).length >= 2
+      );
+      if (!hasUserWords) return;
+
+      if (params.isLatestCall) {
+        setLatestSessionFeedback({
+          sessionId: params.sessionId,
+          record: null,
+          loading: true,
+          error: null,
+          cloudSynced: false,
+          ephemeralOnly: !params.consent.feedbackConsent || !params.consent.transcriptConsent,
+        });
+      } else {
+        setAnalyzingHistoryIds((prev) => ({ ...prev, [params.sessionId]: true }));
+      }
+
+      try {
+        const res = await requestSessionEducationalFeedback({
+          sessionId: params.sessionId,
+          participantId: params.participantId,
+          profile: params.profile,
+          transcripts: params.transcripts,
+          analytics: params.analytics,
+          consent: params.consent,
+          accessToken: authStatus === 'authenticated' ? session?.access_token : null,
+        });
+
+        const ephemeralOnly = !params.consent.feedbackConsent || !params.consent.transcriptConsent;
+        if (!ephemeralOnly && res.feedback.analysisStatus === 'completed') {
+          const storage = authStatus === 'guest' ? window.localStorage : null;
+          setMemory((prev) =>
+            attachFeedbackToSession(
+              prev,
+              params.sessionId,
+              res.feedback,
+              res.feedbackPersisted,
+              storage
+            )
+          );
+        }
+
+        if (params.isLatestCall) {
+          setLatestSessionFeedback({
+            sessionId: params.sessionId,
+            record: res.feedback,
+            loading: false,
+            error: null,
+            cloudSynced: res.feedbackPersisted,
+            ephemeralOnly,
+          });
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Educational analysis failed.';
+        if (params.isLatestCall) {
+          setLatestSessionFeedback((cur) =>
+            cur && cur.sessionId === params.sessionId
+              ? { ...cur, loading: false, error: msg }
+              : {
+                  sessionId: params.sessionId,
+                  record: null,
+                  loading: false,
+                  error: msg,
+                  cloudSynced: false,
+                  ephemeralOnly: true,
+                }
+          );
+        }
+      } finally {
+        if (!params.isLatestCall) {
+          setAnalyzingHistoryIds((prev) => {
+            const next = { ...prev };
+            delete next[params.sessionId];
+            return next;
+          });
+        }
+      }
+    },
+    [authStatus, session?.access_token]
+  );
+
   const persistCompletedSession = useCallback(
     (params: {
       startedAtMs: number;
@@ -228,7 +337,25 @@ export default function App() {
     }) => {
       const storage = authStatus === 'guest' ? window.localStorage : null;
       const analyticsRecord = params.analytics ?? null;
+      const sessionId = `sess-${params.startedAtMs}`;
+
+      let snapshotConsent = {
+        transcriptConsent: memory.transcriptConsent,
+        analyticsConsent: memory.analyticsConsent,
+        feedbackConsent: memory.feedbackConsent,
+        studyConsent: memory.studyConsent,
+      };
+      let snapshotParticipantId = memory.participantId;
+
       setMemory((prev) => {
+        snapshotConsent = {
+          transcriptConsent: prev.transcriptConsent,
+          analyticsConsent: prev.analyticsConsent,
+          feedbackConsent: prev.feedbackConsent,
+          studyConsent: prev.studyConsent,
+        };
+        snapshotParticipantId = prev.participantId;
+
         const observation = buildGenuineSessionObservation(
           params.transcripts,
           params.callProfile,
@@ -260,10 +387,11 @@ export default function App() {
 
         if (authStatus === 'authenticated' && session?.access_token) {
           const newest = next.sessions[0];
-          if (newest && newest.id === `sess-${params.startedAtMs}`) {
+          if (newest && newest.id === sessionId) {
             void saveRemoteSession(session.access_token, newest, {
               saveTranscripts: next.transcriptConsent,
               saveAnalytics: next.analyticsConsent,
+              saveFeedback: next.feedbackConsent,
               observation,
             })
               .then((res) => {
@@ -274,17 +402,55 @@ export default function App() {
                       : cur
                   );
                 }
+                void runPostSessionAnalysis({
+                  sessionId,
+                  profile: params.callProfile,
+                  transcripts: params.transcripts,
+                  analytics: analyticsRecord,
+                  consent: snapshotConsent,
+                  participantId: snapshotParticipantId,
+                  isLatestCall: true,
+                });
               })
-              .catch(() => undefined);
+              .catch(() => {
+                void runPostSessionAnalysis({
+                  sessionId,
+                  profile: params.callProfile,
+                  transcripts: params.transcripts,
+                  analytics: analyticsRecord,
+                  consent: snapshotConsent,
+                  participantId: snapshotParticipantId,
+                  isLatestCall: true,
+                });
+              });
           }
           if (observation) {
             void saveRemoteProfile(session.access_token, next).catch(() => undefined);
           }
+        } else {
+          void runPostSessionAnalysis({
+            sessionId,
+            profile: params.callProfile,
+            transcripts: params.transcripts,
+            analytics: analyticsRecord,
+            consent: snapshotConsent,
+            participantId: snapshotParticipantId,
+            isLatestCall: true,
+          });
         }
         return next;
       });
     },
-    [authStatus, session?.access_token]
+    [
+      authStatus,
+      session?.access_token,
+      memory.transcriptConsent,
+      memory.analyticsConsent,
+      memory.feedbackConsent,
+      memory.studyConsent,
+      memory.participantId,
+      runPostSessionAnalysis,
+    ]
   );
 
   useEffect(() => {
@@ -369,6 +535,7 @@ export default function App() {
     activeCallProfileRef.current = callProfile;
     recordedCallStartRef.current = null;
     setLatestSessionAnalytics(null);
+    setLatestSessionFeedback(null);
     setRoute('live');
     void controllerRef.current?.startCall(
       {
@@ -431,6 +598,7 @@ export default function App() {
     setSession(null);
     setAuthStatus('unauthenticated');
     setLatestSessionAnalytics(null);
+    setLatestSessionFeedback(null);
     setMemory(createInitialMemoryState());
     setAuthViewMode('login');
     setRoute('auth');
@@ -578,7 +746,27 @@ export default function App() {
           activeCallProfile={activeCallProfileRef.current}
           storedProfile={memory.profile}
           latestAnalytics={latestSessionAnalytics}
+          latestFeedback={latestSessionFeedback}
+          onRetryFeedback={() => {
+            const latest = memory.sessions[0];
+            if (!latest) return;
+            void runPostSessionAnalysis({
+              sessionId: latest.id,
+              profile: memory.profile,
+              transcripts: latest.transcripts.length > 0 ? latest.transcripts : snapshot.transcripts,
+              analytics: latestSessionAnalytics?.record ?? latest.analytics ?? null,
+              consent: {
+                transcriptConsent: memory.transcriptConsent,
+                analyticsConsent: memory.analyticsConsent,
+                feedbackConsent: memory.feedbackConsent,
+                studyConsent: memory.studyConsent,
+              },
+              participantId: memory.participantId,
+              isLatestCall: true,
+            });
+          }}
           onDismissLatestAnalytics={() => setLatestSessionAnalytics(null)}
+          onDismissLatestFeedback={() => setLatestSessionFeedback(null)}
           onAnalyticsModalityChange={(opts) => controllerRef.current?.setAnalyticsModality(opts)}
           onStartCall={handleStartCall}
           onEndCall={handleEndCall}
@@ -607,6 +795,23 @@ export default function App() {
       {route === 'history' && (
         <HistoryPage
           sessions={memory.sessions}
+          analyzingIds={analyzingHistoryIds}
+          onAnalyzeSession={(sess) => {
+            void runPostSessionAnalysis({
+              sessionId: sess.id,
+              profile: { ...memory.profile, tutorId: sess.tutorId },
+              transcripts: sess.transcripts,
+              analytics: sess.analytics ?? null,
+              consent: {
+                transcriptConsent: memory.transcriptConsent,
+                analyticsConsent: memory.analyticsConsent,
+                feedbackConsent: memory.feedbackConsent,
+                studyConsent: memory.studyConsent,
+              },
+              participantId: memory.participantId,
+              isLatestCall: false,
+            });
+          }}
           onDeleteSession={(id) => {
             syncMemoryUpdate((prev) => deleteRecordedSession(prev, id, null));
             if (authMode === 'authenticated' && session?.access_token) {
@@ -636,6 +841,9 @@ export default function App() {
           }
           onToggleAnalyticsConsent={(consent) =>
             syncMemoryUpdate((prev) => ({ ...prev, analyticsConsent: consent }))
+          }
+          onToggleFeedbackConsent={(consent) =>
+            syncMemoryUpdate((prev) => ({ ...prev, feedbackConsent: consent }))
           }
           onToggleStudyConsent={(consent) =>
             syncMemoryUpdate((prev) => ({ ...prev, studyConsent: consent }))

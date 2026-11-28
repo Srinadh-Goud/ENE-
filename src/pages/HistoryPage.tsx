@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SessionAnalyticsCard } from '../components/analytics/SessionAnalyticsCard.tsx';
+import { SessionFeedbackCard } from '../components/feedback/SessionFeedbackCard.tsx';
 import { HistoryIcon, PhoneIcon, TrashIcon } from '../components/ui/Icons.tsx';
 import {
   Badge,
@@ -13,6 +14,8 @@ import type { RecordedSession } from '../storage/learnerMemory.ts';
 
 interface HistoryPageProps {
   sessions: RecordedSession[];
+  analyzingIds?: Record<string, boolean>;
+  onAnalyzeSession?: (session: RecordedSession) => void;
   onDeleteSession: (id: string) => void;
   onClearAll: () => void;
   onStartLiveCall: () => void;
@@ -26,6 +29,8 @@ function formatDuration(seconds: number): string {
 
 export function HistoryPage({
   sessions,
+  analyzingIds = {},
+  onAnalyzeSession,
   onDeleteSession,
   onClearAll,
   onStartLiveCall,
@@ -113,6 +118,14 @@ export function HistoryPage({
                         compact
                       />
                     )}
+                    <SessionFeedbackCard
+                      feedback={session.feedback ?? null}
+                      loading={Boolean(analyzingIds[session.id])}
+                      cloudSynced={Boolean(session.feedbackCloudSynced)}
+                      canAnalyze={session.transcripts.some((t) => t.role === 'user')}
+                      onRetry={onAnalyzeSession ? () => onAnalyzeSession(session) : undefined}
+                      compact
+                    />
                     {session.transcripts.length === 0 ? (
                       <p className="text-xs text-[#657080]">
                         No speech transcription lines were captured in this session.

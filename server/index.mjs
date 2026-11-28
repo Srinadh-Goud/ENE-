@@ -11,6 +11,7 @@ import {
 } from './auth/supabaseServer.mjs';
 import { PROJECT_ROOT, loadEnvironment, sanitizeErrorMessage } from './provider/liveProbe.mjs';
 import { LiveSessionBridge } from './provider/liveSessionBridge.mjs';
+import { EducationalAnalysisService } from './education/educationalAnalyzer.mjs';
 
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
@@ -86,12 +87,18 @@ async function tryServeStatic(reqPath, res) {
   }
 }
 
-export async function createAppServer({ host = '127.0.0.1', port = null, authHelper = null } = {}) {
+export async function createAppServer({
+  host = '127.0.0.1',
+  port = null,
+  authHelper = null,
+  educationalAnalyzer = null,
+} = {}) {
   const env = loadEnvironment();
   const listenPort = port ?? env.port;
   const sdkVersion = await readSdkVersion();
   const activeBridges = new Set();
   const auth = authHelper ?? createSupabaseAuthHelper();
+  const analyzer = educationalAnalyzer ?? new EducationalAnalysisService({ apiKey: env.apiKey, apiVersion: env.apiVersion });
 
   const guestLimiter = new SlidingWindowRateLimiter({
     maxRequests: auth.env.guestMaxSessionsPerHour,
@@ -99,6 +106,14 @@ export async function createAppServer({ host = '127.0.0.1', port = null, authHel
   });
   const userLimiter = new SlidingWindowRateLimiter({
     maxRequests: 30,
+    windowMs: 60 * 60 * 1000,
+  });
+  const guestAnalysisLimiter = new SlidingWindowRateLimiter({
+    maxRequests: 10,
+    windowMs: 60 * 60 * 1000,
+  });
+  const userAnalysisLimiter = new SlidingWindowRateLimiter({
+    maxRequests: 25,
     windowMs: 60 * 60 * 1000,
   });
 
@@ -191,6 +206,66 @@ export async function createAppServer({ host = '127.0.0.1', port = null, authHel
         const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
         const result = await auth.deleteAccount(userClient, user.id);
         sendJson(res, 200, result);
+        return;
+      }
+
+      if (urlPath === '/api/analyze-session' && method === 'POST') {
+        const bearer = extractBearerToken(req.headers.authorization);
+        const body = await readJsonBody(req);
+        const clientIp =
+          req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+          req.socket.remoteAddress ||
+          'local';
+
+        let userCtx = null;
+        let scopeKey = `guest:${clientIp}`;
+        if (bearer) {
+          userCtx = await auth.verifyToken(bearer);
+          scopeKey = `user:${userCtx.user.id}`;
+          const rate = userAnalysisLimiter.checkAndConsume(userCtx.user.id);
+          if (!rate.allowed) {
+            throw new AuthError(
+              429,
+              'RATE_LIMITED',
+              `Analysis rate limit reached. Try again in ${rate.retryAfterSeconds}s.`
+            );
+          }
+        } else {
+          const rate = guestAnalysisLimiter.checkAndConsume(clientIp);
+          if (!rate.allowed) {
+            throw new AuthError(
+              429,
+              'GUEST_RATE_LIMITED',
+              `Guest analysis limit reached. Sign in or try again in ${Math.ceil(rate.retryAfterSeconds / 60)} min.`
+            );
+          }
+        }
+
+        const feedback = await analyzer.analyzeSession({
+          ...body,
+          scopeKey,
+          learnerIdPresent: Boolean(userCtx),
+        });
+
+        let feedbackPersisted = false;
+        if (
+          userCtx &&
+          typeof body?.sessionId === 'string' &&
+          feedback.analysisStatus === 'completed' &&
+          body?.consent?.feedbackConsent !== false &&
+          body?.consent?.transcriptConsent !== false &&
+          typeof auth.updateSessionFeedback === 'function'
+        ) {
+          const saveRes = await auth.updateSessionFeedback(
+            userCtx.userClient,
+            userCtx.user.id,
+            body.sessionId,
+            feedback
+          );
+          feedbackPersisted = Boolean(saveRes?.feedbackPersisted);
+        }
+
+        sendJson(res, 200, { feedback, feedbackPersisted });
         return;
       }
 
