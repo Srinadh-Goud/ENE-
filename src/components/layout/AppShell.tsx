@@ -7,6 +7,7 @@ import {
   ChartIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  FlaskIcon,
   HistoryIcon,
   HomeIcon,
   LanguagesIcon,
@@ -46,6 +47,7 @@ const NAV_ITEMS: Array<{ route: AppRoute; label: string; icon: typeof HomeIcon; 
   { route: 'mistakes', label: 'Mistake Memory', icon: BrainIcon },
   { route: 'analytics', label: 'Progress Analytics', icon: ChartIcon },
   { route: 'history', label: 'Conversation History', icon: HistoryIcon },
+  { route: 'research', label: 'HAI Research Lab', icon: FlaskIcon },
   { route: 'settings', label: 'Settings', icon: SettingsIcon },
 ];
 

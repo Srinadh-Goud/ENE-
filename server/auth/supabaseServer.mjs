@@ -1,5 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { aggregateLearnerProgress } from '../../shared/learnerAnalytics.mjs';
+import {
+  DEFAULT_STUDY_CONFIG,
+  assignBalancedConditionOrder,
+  generateStudyParticipantCode,
+} from '../../shared/haiResearch.mjs';
 import { sanitizeLearnerProfile, sanitizeObservations } from '../../shared/personalization.mjs';
 
 export class AuthError extends Error {
@@ -40,6 +45,18 @@ export function extractBearerToken(authHeader) {
   if (!match) return null;
   const token = match[1].trim();
   return token.length > 0 ? token : null;
+}
+
+export function isResearcherAuthorized(user, researcherEmailsEnv = process.env.RESEARCHER_EMAILS || '') {
+  if (!user) return false;
+  if (user.app_metadata?.role === 'researcher') return true;
+  const email = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+  if (!email) return false;
+  const allowlist = researcherEmailsEnv
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return allowlist.includes(email);
 }
 
 export function createSupabaseAuthHelper(deps = {}) {
@@ -344,6 +361,8 @@ export function createSupabaseAuthHelper(deps = {}) {
     await userClient.from('vocabulary_records').delete().eq('user_id', userId);
     await userClient.from('grammar_mistake_records').delete().eq('user_id', userId);
     await userClient.from('grammar_exercise_attempts').delete().eq('user_id', userId);
+    await userClient.from('research_assessments').delete().eq('user_id', userId);
+    await userClient.from('research_participants').delete().eq('user_id', userId);
     await userClient.from('custom_roleplay_scenarios').delete().eq('user_id', userId);
     await userClient.from('roleplay_sessions').delete().eq('user_id', userId);
     await userClient.from('learner_adaptive_state').delete().eq('user_id', userId);
@@ -769,7 +788,9 @@ export function createSupabaseAuthHelper(deps = {}) {
       }));
 
       if (bridgeRows.length === 0) {
-        await userClient.from('custom_roleplay_scenarios').delete().eq('user_id', userId);
+        await userClient.from('research_assessments').delete().eq('user_id', userId);
+    await userClient.from('research_participants').delete().eq('user_id', userId);
+    await userClient.from('custom_roleplay_scenarios').delete().eq('user_id', userId);
     await userClient.from('roleplay_sessions').delete().eq('user_id', userId);
     await userClient.from('learner_adaptive_state').delete().eq('user_id', userId);
     await userClient.from('bridge_practice_records').delete().eq('user_id', userId);
@@ -1051,6 +1072,309 @@ export function createSupabaseAuthHelper(deps = {}) {
     }
   };
 
+  const mapParticipantRow = (row, assessmentsRows = []) => ({
+    participantCode: String(row.participant_code),
+    studyVersion: String(row.study_version || DEFAULT_STUDY_CONFIG.studyVersion),
+    taskVersion: String(row.task_version || DEFAULT_STUDY_CONFIG.taskVersion),
+    conditionOrder: row.condition_order === 'BA' ? 'BA' : 'AB',
+    lockedAt: row.locked_at,
+    interactionModality: row.interaction_modality || 'voice',
+    consent: {
+      consented: Boolean(row.consented),
+      adultConfirmed: Boolean(row.adult_confirmed),
+      institutionalApprovalConfirmed: Boolean(row.institutional_approval_confirmed),
+      transcriptConsent: Boolean(row.transcript_consent),
+      consentedAt: row.consented_at || row.locked_at,
+    },
+    conditionProgress: row.condition_progress || {
+      nonAiPracticeSeconds: null,
+      aiPracticeSeconds: null,
+      aiFeaturesUsed: [],
+      currentStep: 'pre_study',
+    },
+    assessments: (assessmentsRows || [])
+      .filter((a) => a.participant_code === row.participant_code)
+      .map((a) => ({
+        id: String(a.id),
+        taskId: String(a.task_id),
+        condition: a.condition === 'ai' ? 'ai' : 'non_ai',
+        timing: a.timing === 'post' ? 'post' : 'pre',
+        modality: a.modality || 'voice',
+        capturedAt: a.captured_at,
+        durationSeconds: Number(a.duration_seconds || 0),
+        transcript: a.transcript ?? null,
+        speechMeasurements: a.speech_measurements || {},
+        transcriptMeasurements: a.transcript_measurements || {},
+        audioMeasurements: a.audio_measurements || {},
+        availability: a.availability || 'available',
+        rubric: a.rubric ?? null,
+      })),
+    questionnaires: {
+      preStudy: row.pre_study_responses ?? undefined,
+      postNonAi: row.post_non_ai_responses ?? undefined,
+      postAi: row.post_ai_responses ?? undefined,
+      finalComparative: row.final_comparative_responses ?? undefined,
+    },
+    protocolDeviations: Array.isArray(row.protocol_deviations) ? row.protocol_deviations : [],
+    withdrawn: Boolean(row.withdrawn),
+    withdrawnAt: row.withdrawn_at ?? null,
+    completedAt: row.completed_at ?? null,
+  });
+
+  const getResearchStudyConfig = async (userClient) => {
+    try {
+      const { data, error } = await userClient
+        .from('research_study_configs')
+        .select('*')
+        .eq('id', 'active')
+        .maybeSingle();
+      if (error || !data) {
+        return { cloudReady: !error, config: { ...DEFAULT_STUDY_CONFIG } };
+      }
+      return {
+        cloudReady: true,
+        config: { ...DEFAULT_STUDY_CONFIG, ...(data.config_payload || {}) },
+      };
+    } catch {
+      return { cloudReady: false, config: { ...DEFAULT_STUDY_CONFIG } };
+    }
+  };
+
+  const saveResearchStudyConfig = async (user, configPayload) => {
+    if (!isResearcherAuthorized(user)) {
+      throw new AuthError(403, 'RESEARCHER_ACCESS_REQUIRED', 'Researcher authorization required.');
+    }
+    const writer = adminClient;
+    if (!writer) {
+      return { cloudSynced: false, config: { ...DEFAULT_STUDY_CONFIG, ...(configPayload || {}) } };
+    }
+    const merged = { ...DEFAULT_STUDY_CONFIG, ...(configPayload || {}) };
+    const { error } = await writer.from('research_study_configs').upsert(
+      {
+        id: 'active',
+        study_version: merged.studyVersion,
+        task_version: merged.taskVersion,
+        config_payload: merged,
+        updated_by: user.id,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    return { cloudSynced: !error, config: merged };
+  };
+
+  const getResearchParticipantState = async (userClient, userId) => {
+    try {
+      const [cfgRes, pRes, aRes] = await Promise.all([
+        getResearchStudyConfig(userClient),
+        userClient
+          .from('research_participants')
+          .select('*')
+          .eq('user_id', userId)
+          .order('locked_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        userClient.from('research_assessments').select('*').eq('user_id', userId),
+      ]);
+
+      if (pRes.error || aRes.error) {
+        return { cloudReady: false, participant: null, config: cfgRes.config };
+      }
+      if (!pRes.data) {
+        return { cloudReady: true, participant: null, config: cfgRes.config };
+      }
+      return {
+        cloudReady: true,
+        participant: mapParticipantRow(pRes.data, aRes.data || []),
+        config: cfgRes.config,
+      };
+    } catch {
+      return { cloudReady: false, participant: null, config: { ...DEFAULT_STUDY_CONFIG } };
+    }
+  };
+
+  const saveResearchParticipantState = async (userClient, userId, participant) => {
+    try {
+      if (!participant || !participant.consent?.consented || !participant.consent?.adultConfirmed) {
+        throw new AuthError(400, 'CONSENT_REQUIRED', 'Explicit adult informed consent is required.');
+      }
+      const existing = await userClient
+        .from('research_participants')
+        .select('participant_code,condition_order,withdrawn')
+        .eq('user_id', userId)
+        .eq('study_version', participant.studyVersion || DEFAULT_STUDY_CONFIG.studyVersion)
+        .maybeSingle();
+
+      if (existing.error && (existing.error.code === '42P01' || existing.error.code === 'PGRST205')) {
+        return { cloudSynced: false, error: 'Research migration 0009 pending.' };
+      }
+      if (existing.data?.withdrawn) {
+        throw new AuthError(409, 'PARTICIPANT_WITHDRAWN', 'Withdrawn study records cannot be modified.');
+      }
+
+      const participantCode =
+        existing.data?.participant_code ||
+        participant.participantCode ||
+        generateStudyParticipantCode();
+
+      let conditionOrder = existing.data?.condition_order || participant.conditionOrder;
+      if (conditionOrder !== 'AB' && conditionOrder !== 'BA') {
+        const listRes = adminClient
+          ? await adminClient.from('research_participants').select('condition_order,withdrawn')
+          : { data: [] };
+        conditionOrder = assignBalancedConditionOrder(
+          (listRes.data || []).map((r) => ({ conditionOrder: r.condition_order, withdrawn: r.withdrawn }))
+        );
+      }
+
+      const row = {
+        participant_code: participantCode,
+        user_id: userId,
+        study_version: String(participant.studyVersion || DEFAULT_STUDY_CONFIG.studyVersion),
+        task_version: String(participant.taskVersion || DEFAULT_STUDY_CONFIG.taskVersion),
+        condition_order: conditionOrder,
+        locked_at: participant.lockedAt || new Date().toISOString(),
+        interaction_modality: String(participant.interactionModality || 'voice'),
+        consented: true,
+        adult_confirmed: true,
+        institutional_approval_confirmed: Boolean(participant.consent?.institutionalApprovalConfirmed),
+        transcript_consent: Boolean(participant.consent?.transcriptConsent),
+        consented_at: participant.consent?.consentedAt || new Date().toISOString(),
+        condition_progress: participant.conditionProgress || {},
+        pre_study_responses: participant.questionnaires?.preStudy ?? null,
+        post_non_ai_responses: participant.questionnaires?.postNonAi ?? null,
+        post_ai_responses: participant.questionnaires?.postAi ?? null,
+        final_comparative_responses: participant.questionnaires?.finalComparative ?? null,
+        protocol_deviations: Array.isArray(participant.protocolDeviations)
+          ? participant.protocolDeviations.slice(0, 30)
+          : [],
+        withdrawn: Boolean(participant.withdrawn),
+        withdrawn_at: participant.withdrawnAt ?? null,
+        completed_at: participant.completedAt ?? null,
+        updated_at: new Date().toISOString(),
+      };
+
+      const pUp = await userClient
+        .from('research_participants')
+        .upsert(row, { onConflict: 'participant_code' });
+      if (pUp.error) {
+        return { cloudSynced: false, error: pUp.error.message };
+      }
+
+      const assessmentRows = (Array.isArray(participant.assessments) ? participant.assessments : []).map((a) => ({
+        id: String(a.id).slice(0, 100),
+        participant_code: participantCode,
+        user_id: userId,
+        condition: a.condition === 'ai' ? 'ai' : 'non_ai',
+        timing: a.timing === 'post' ? 'post' : 'pre',
+        task_id: String(a.taskId).slice(0, 60),
+        modality: String(a.modality || 'voice').slice(0, 30),
+        duration_seconds: Math.max(0, Math.round(Number(a.durationSeconds) || 0)),
+        transcript: participant.consent?.transcriptConsent && a.transcript ? String(a.transcript).slice(0, 4000) : null,
+        speech_measurements: a.speechMeasurements || {},
+        transcript_measurements: a.transcriptMeasurements || {},
+        audio_measurements: a.audioMeasurements || {},
+        availability: String(a.availability || 'available').slice(0, 40),
+        rubric: a.rubric || null,
+        captured_at: a.capturedAt || new Date().toISOString(),
+      }));
+
+      if (assessmentRows.length > 0) {
+        const aUp = await userClient
+          .from('research_assessments')
+          .upsert(assessmentRows, { onConflict: 'participant_code,condition,timing,task_id' });
+        if (aUp.error) {
+          return { cloudSynced: false, error: aUp.error.message };
+        }
+      }
+
+      return {
+        cloudSynced: true,
+        participant: mapParticipantRow(row, assessmentRows),
+      };
+    } catch (err) {
+      if (err instanceof AuthError) throw err;
+      return { cloudSynced: false, error: err instanceof Error ? err.message : 'Research sync error' };
+    }
+  };
+
+  const withdrawResearchParticipant = async (userClient, userId, participantCode) => {
+    try {
+      await userClient
+        .from('research_assessments')
+        .delete()
+        .eq('user_id', userId)
+        .eq('participant_code', participantCode);
+      const { error } = await userClient
+        .from('research_participants')
+        .update({
+          withdrawn: true,
+          withdrawn_at: new Date().toISOString(),
+          pre_study_responses: null,
+          post_non_ai_responses: null,
+          post_ai_responses: null,
+          final_comparative_responses: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', userId)
+        .eq('participant_code', participantCode);
+      if (error) {
+        return { withdrawn: false, error: error.message };
+      }
+      return { withdrawn: true };
+    } catch {
+      return { withdrawn: false };
+    }
+  };
+
+  const listAllResearchParticipantsForResearcher = async (user) => {
+    if (!isResearcherAuthorized(user)) {
+      throw new AuthError(
+        403,
+        'RESEARCHER_ACCESS_REQUIRED',
+        'Authorized researcher privileges are required to view participant-level research data.'
+      );
+    }
+    if (!adminClient) {
+      return { cloudReady: false, participants: [], config: { ...DEFAULT_STUDY_CONFIG } };
+    }
+    try {
+      const [cfgRes, pRes, aRes] = await Promise.all([
+        getResearchStudyConfig(adminClient),
+        adminClient.from('research_participants').select('*').order('locked_at', { ascending: false }).limit(200),
+        adminClient.from('research_assessments').select('*').limit(800),
+      ]);
+      if (pRes.error || aRes.error) {
+        return { cloudReady: false, participants: [], config: cfgRes.config };
+      }
+      const mapped = (pRes.data || []).map((row) => mapParticipantRow(row, aRes.data || []));
+      return { cloudReady: true, participants: mapped, config: cfgRes.config };
+    } catch {
+      return { cloudReady: false, participants: [], config: { ...DEFAULT_STUDY_CONFIG } };
+    }
+  };
+
+  const updateResearchManualReview = async (user, { participantCode, assessmentId, rubric }) => {
+    if (!isResearcherAuthorized(user)) {
+      throw new AuthError(403, 'RESEARCHER_ACCESS_REQUIRED', 'Researcher authorization required.');
+    }
+    if (!adminClient) {
+      return { updated: false, error: 'SUPABASE_SERVICE_ROLE_KEY not configured on backend.' };
+    }
+    const { error } = await adminClient
+      .from('research_assessments')
+      .update({
+        rubric: {
+          ...rubric,
+          ratedBy: 'human',
+          reviewedAt: new Date().toISOString(),
+        },
+      })
+      .eq('id', assessmentId)
+      .eq('participant_code', participantCode);
+    return { updated: !error, error: error?.message || null };
+  };
+
   return {
     env,
     verifyToken,
@@ -1069,6 +1393,13 @@ export function createSupabaseAuthHelper(deps = {}) {
     saveAdaptiveRoleplayState,
     clearAdaptiveRoleplayState,
     getUnifiedAnalyticsSummary,
+    getResearchStudyConfig,
+    saveResearchStudyConfig,
+    getResearchParticipantState,
+    saveResearchParticipantState,
+    withdrawResearchParticipant,
+    listAllResearchParticipantsForResearcher,
+    updateResearchManualReview,
     deleteSession,
     deleteAllSessions,
     deleteAccount,

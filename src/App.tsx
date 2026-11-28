@@ -46,6 +46,7 @@ import { NativeBridgePage } from './pages/NativeBridgePage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
 import { ProgressAnalyticsPage } from './pages/ProgressAnalyticsPage.tsx';
 import { PronunciationLabPage } from './pages/PronunciationLabPage.tsx';
+import { ResearchLabPage } from './pages/ResearchLabPage.tsx';
 import { RoleplayStudioPage } from './pages/RoleplayStudioPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { VocabularyVaultPage } from './pages/VocabularyVaultPage.tsx';
@@ -75,6 +76,17 @@ import {
   upsertRoleplaySessionRecord,
 } from './roleplay/adaptiveStorage.ts';
 import type { E5AdaptiveMemoryState } from './roleplay/types.ts';
+import {
+  fetchRemoteResearchDashboard,
+  fetchRemoteResearchStatus,
+  saveRemoteResearchParticipant,
+} from './research/researchClient.ts';
+import {
+  createInitialResearchLabStore,
+  loadResearchLabStore,
+  saveResearchLabStore,
+  type LocalResearchLabStore,
+} from './research/researchStorage.ts';
 import {
   appendGenuineObservation,
   attachFeedbackToSession,
@@ -130,6 +142,10 @@ export default function App() {
   const [e5AdaptiveMemory, setE5AdaptiveMemory] = useState<E5AdaptiveMemoryState>(() =>
     loadE5AdaptiveState()
   );
+  const [researchStore, setResearchStore] = useState<LocalResearchLabStore>(() =>
+    loadResearchLabStore()
+  );
+  const [isAuthorizedResearcher, setIsAuthorizedResearcher] = useState(false);
   const [grammarFocusTopicId, setGrammarFocusTopicId] = useState<string | null>(null);
   const [roleplayFocusScenarioId, setRoleplayFocusScenarioId] = useState<string | null>(null);
   const [route, setRoute] = useState<AppRoute>('landing');
@@ -235,6 +251,37 @@ export default function App() {
         setE5AdaptiveMemory(remoteAdaptive.state);
       } else {
         setE5AdaptiveMemory(createInitialE5AdaptiveState());
+      }
+
+      const remoteResearch = await fetchRemoteResearchStatus(nextSession.access_token).catch(
+        () => null
+      );
+      if (remoteResearch) {
+        setIsAuthorizedResearcher(Boolean(remoteResearch.isResearcher));
+        if (remoteResearch.isResearcher) {
+          const dash = await fetchRemoteResearchDashboard(nextSession.access_token).catch(
+            () => null
+          );
+          if (dash?.cloudReady) {
+            setResearchStore({
+              version: 1,
+              config: dash.config,
+              activeParticipantCode: remoteResearch.participant?.participantCode ?? null,
+              participants: dash.participants,
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        } else if (remoteResearch.cloudReady) {
+          setResearchStore({
+            version: 1,
+            config: remoteResearch.config,
+            activeParticipantCode: remoteResearch.participant?.participantCode ?? null,
+            participants: remoteResearch.participant ? [remoteResearch.participant] : [],
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      } else {
+        setIsAuthorizedResearcher(false);
       }
 
       setMemory(resolved);
@@ -734,13 +781,36 @@ export default function App() {
     });
   };
 
+  const syncResearchStoreUpdate = useCallback(
+    (updater: (prev: LocalResearchLabStore) => LocalResearchLabStore) => {
+      setResearchStore((prev) => {
+        const next = updater(prev);
+        if (authStatus === 'guest') {
+          saveResearchLabStore(next);
+        }
+        if (authStatus === 'authenticated' && session?.access_token && next.activeParticipantCode) {
+          const activeP = next.participants.find(
+            (p) => p.participantCode === next.activeParticipantCode && !p.withdrawn
+          );
+          if (activeP) {
+            void saveRemoteResearchParticipant(session.access_token, activeP).catch(() => undefined);
+          }
+        }
+        return next;
+      });
+    },
+    [authStatus, session?.access_token]
+  );
+
   const handleEnterGuestMode = (targetRoute: AppRoute = 'home') => {
     sessionStorage.setItem(GUEST_SESSION_KEY, 'true');
     setAuthStatus('guest');
+    setIsAuthorizedResearcher(false);
     setMemory(loadLearnerMemory());
     setLearningMemory(loadLocalLearningMemory());
     setE4PracticeMemory(loadE4PracticeState());
     setE5AdaptiveMemory(loadE5AdaptiveState());
+    setResearchStore(loadResearchLabStore());
     setRoute(targetRoute);
   };
 
@@ -857,6 +927,8 @@ export default function App() {
     setLearningMemory(createInitialLearningMemoryState());
     setE4PracticeMemory(createInitialE4PracticeState());
     setE5AdaptiveMemory(createInitialE5AdaptiveState());
+    setResearchStore(createInitialResearchLabStore());
+    setIsAuthorizedResearcher(false);
     activeRoleplayRef.current = null;
     setAuthViewMode('login');
     setRoute('auth');
@@ -1396,6 +1468,42 @@ export default function App() {
             }
           }}
           onStartLiveCall={handleStartCall}
+        />
+      )}
+
+      {route === 'research' && (
+        <ResearchLabPage
+          profile={memory.profile}
+          authMode={authMode}
+          accessToken={authMode === 'authenticated' ? session?.access_token : null}
+          isCallActive={isCallActive}
+          store={researchStore}
+          isAuthorizedResearcher={isAuthorizedResearcher}
+          onUpdateStore={syncResearchStoreUpdate}
+          onStartAiPracticeSession={({ topicLabel, modality, difficulty }) =>
+            handleStartCall({
+              modality,
+              requireMic: modality !== 'text',
+              videoActive: modality === 'video' || modality === 'multimodal',
+              roleplayContext: {
+                scenarioId: 'hai-study-ai-practice',
+                category: 'everyday',
+                title: topicLabel,
+                aiRoleTitle: `${getTutorProfile(memory.profile.tutorId).name} (Study AI Partner)`,
+                difficulty,
+                suggestedDurationMinutes: researchStore.config.practiceDurationMinutes,
+                learningObjective: 'Natural conversational practice for comparative study.',
+                objectives: [
+                  'Understandability and clarity',
+                  'Natural follow-up responses',
+                ],
+                aiBehavioralGuidance:
+                  'Act as an encouraging ENE communication companion discussing everyday or career plans naturally.',
+                customScenarioDescription: '',
+                isCustom: false,
+              },
+            })
+          }
         />
       )}
 

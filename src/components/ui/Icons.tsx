@@ -282,3 +282,13 @@ export function SendIcon(props: IconProps) {
   );
 }
 
+export function FlaskIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M9 3h6" />
+      <path d="M10 3v6.5L5.1 17.6A2 2 0 0 0 6.8 20.5h10.4a2 2 0 0 0 1.7-2.9L14 9.5V3" />
+      <path d="M7.5 14h9" />
+    </svg>
+  );
+}
+

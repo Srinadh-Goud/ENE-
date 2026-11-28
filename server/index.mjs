@@ -8,6 +8,7 @@ import {
   AuthError,
   createSupabaseAuthHelper,
   extractBearerToken,
+  isResearcherAuthorized,
 } from './auth/supabaseServer.mjs';
 import { PROJECT_ROOT, loadEnvironment, sanitizeErrorMessage } from './provider/liveProbe.mjs';
 import { LiveSessionBridge } from './provider/liveSessionBridge.mjs';
@@ -15,6 +16,7 @@ import { EducationalAnalysisService } from './education/educationalAnalyzer.mjs'
 import { LearningPracticeService } from './education/learningPracticeService.mjs';
 import { BridgeAndPronunciationService } from './education/bridgeAndPronunciationService.mjs';
 import { RoleplayService } from './education/roleplayService.mjs';
+import { StudyAssessmentService } from './education/studyAssessmentService.mjs';
 
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
@@ -98,6 +100,7 @@ export async function createAppServer({
   learningPracticeService = null,
   bridgePracticeService = null,
   roleplayService = null,
+  studyAssessmentService = null,
 } = {}) {
   const env = loadEnvironment();
   const listenPort = port ?? env.port;
@@ -112,6 +115,8 @@ export async function createAppServer({
     new BridgeAndPronunciationService({ apiKey: env.apiKey, apiVersion: env.apiVersion });
   const customRoleplayService =
     roleplayService ?? new RoleplayService({ apiKey: env.apiKey, apiVersion: env.apiVersion });
+  const researchAssessmentService =
+    studyAssessmentService ?? new StudyAssessmentService({ apiKey: env.apiKey, apiVersion: env.apiVersion });
 
   const guestLimiter = new SlidingWindowRateLimiter({
     maxRequests: auth.env.guestMaxSessionsPerHour,
@@ -510,6 +515,79 @@ export async function createAppServer({
           customEnd,
         });
         sendJson(res, 200, result);
+        return;
+      }
+
+      if (urlPath === '/api/research/me' && method === 'GET') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const resState = await auth.getResearchParticipantState(userClient, user.id);
+        sendJson(res, 200, {
+          ...resState,
+          isResearcher: isResearcherAuthorized(user),
+        });
+        return;
+      }
+
+      if (urlPath === '/api/research/participant' && method === 'PUT') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const body = await readJsonBody(req);
+        const saved = await auth.saveResearchParticipantState(userClient, user.id, body?.participant);
+        sendJson(res, 200, saved);
+        return;
+      }
+
+      if (urlPath === '/api/research/withdraw' && method === 'POST') {
+        const { user, userClient } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const body = await readJsonBody(req);
+        const resW = await auth.withdrawResearchParticipant(userClient, user.id, body?.participantCode);
+        sendJson(res, 200, resW);
+        return;
+      }
+
+      if (urlPath === '/api/research/assess' && method === 'POST') {
+        const bearer = extractBearerToken(req.headers.authorization);
+        const body = await readJsonBody(req);
+        const clientIp =
+          req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+          req.socket.remoteAddress ||
+          'local';
+        if (bearer) {
+          const { user } = await auth.verifyToken(bearer);
+          const rate = userAnalysisLimiter.checkAndConsume(user.id);
+          if (!rate.allowed) {
+            throw new AuthError(429, 'RATE_LIMITED', `Rate limit reached. Try again in ${rate.retryAfterSeconds}s.`);
+          }
+        } else {
+          const rate = guestAnalysisLimiter.checkAndConsume(clientIp);
+          if (!rate.allowed) {
+            throw new AuthError(429, 'GUEST_RATE_LIMITED', 'Assessment rate limit reached. Try again shortly.');
+          }
+        }
+        const evalRes = await researchAssessmentService.evaluateSpeakingAssessment(body || {});
+        sendJson(res, 200, evalRes);
+        return;
+      }
+
+      if (urlPath === '/api/research/config' && method === 'PUT') {
+        const { user } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const body = await readJsonBody(req);
+        const saved = await auth.saveResearchStudyConfig(user, body?.config);
+        sendJson(res, 200, saved);
+        return;
+      }
+
+      if (urlPath === '/api/research/dashboard' && method === 'GET') {
+        const { user } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const dashboardData = await auth.listAllResearchParticipantsForResearcher(user);
+        sendJson(res, 200, dashboardData);
+        return;
+      }
+
+      if (urlPath === '/api/research/manual-review' && method === 'POST') {
+        const { user } = await auth.verifyToken(extractBearerToken(req.headers.authorization));
+        const body = await readJsonBody(req);
+        const updated = await auth.updateResearchManualReview(user, body || {});
+        sendJson(res, 200, updated);
         return;
       }
 

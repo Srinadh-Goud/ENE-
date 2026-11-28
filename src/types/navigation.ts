@@ -12,4 +12,5 @@ export type AppRoute =
   | 'mistakes'
   | 'analytics'
   | 'history'
+  | 'research'
   | 'settings';
