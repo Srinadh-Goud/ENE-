@@ -3,6 +3,7 @@ import type {
   ResearchParticipantRecord,
   ResearchStudyConfig,
 } from '../../shared/haiResearch.mjs';
+import { apiUrl } from '../lib/runtimeConfig.ts';
 
 export async function evaluateStandardizedAssessment(params: {
   taskInstruction: string;
@@ -16,7 +17,7 @@ export async function evaluateStandardizedAssessment(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.accessToken) headers.Authorization = `Bearer ${params.accessToken}`;
 
-  const res = await fetch('/api/research/assess', {
+  const res = await fetch(apiUrl('/api/research/assess'), {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -37,7 +38,7 @@ export async function fetchRemoteResearchStatus(accessToken: string): Promise<{
   participant: ResearchParticipantRecord | null;
   config: ResearchStudyConfig;
 }> {
-  const res = await fetch('/api/research/me', {
+  const res = await fetch(apiUrl('/api/research/me'), {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   const data = await res.json().catch(() => ({}));
@@ -49,7 +50,7 @@ export async function saveRemoteResearchParticipant(
   accessToken: string,
   participant: ResearchParticipantRecord
 ): Promise<{ cloudSynced: boolean; participant?: ResearchParticipantRecord; error?: string }> {
-  const res = await fetch('/api/research/participant', {
+  const res = await fetch(apiUrl('/api/research/participant'), {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -66,7 +67,7 @@ export async function withdrawRemoteResearchParticipant(
   accessToken: string,
   participantCode: string
 ): Promise<{ withdrawn: boolean }> {
-  const res = await fetch('/api/research/withdraw', {
+  const res = await fetch(apiUrl('/api/research/withdraw'), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -84,7 +85,7 @@ export async function fetchRemoteResearchDashboard(accessToken: string): Promise
   participants: ResearchParticipantRecord[];
   config: ResearchStudyConfig;
 }> {
-  const res = await fetch('/api/research/dashboard', {
+  const res = await fetch(apiUrl('/api/research/dashboard'), {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   const data = await res.json().catch(() => ({}));

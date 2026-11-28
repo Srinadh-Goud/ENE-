@@ -1,6 +1,7 @@
 import type { LearnerProfile } from '../../shared/personalization.mjs';
 import type { RoleplayRuntimeContext } from '../../shared/roleplayAndAdaptive.mjs';
 import type { SessionAnalyticsRecord } from '../analytics/types.ts';
+import { apiUrl } from '../lib/runtimeConfig.ts';
 import type { SessionFeedbackRecord } from './types.ts';
 import type { TranscriptEntry } from '../types/voice.ts';
 
@@ -45,7 +46,7 @@ export async function requestSessionEducationalFeedback(
       headers.Authorization = `Bearer ${req.accessToken}`;
     }
 
-    const res = await fetch('/api/analyze-session', {
+    const res = await fetch(apiUrl('/api/analyze-session'), {
       method: 'POST',
       headers,
       body: JSON.stringify({

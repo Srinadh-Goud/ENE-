@@ -3,6 +3,7 @@ import { createBrowserAudioPlayer, type AudioPlayer } from '../audio/pcmPlayer.t
 import { SpeechAnalyticsSession } from '../analytics/speechAnalyticsEngine.ts';
 import type { InteractionModality, SessionAnalyticsRecord } from '../analytics/types.ts';
 import type { PersonalizationPayload } from '../../shared/personalization.mjs';
+import { apiUrl, wsUrl as resolveWsUrl } from '../lib/runtimeConfig.ts';
 import type {
   ConnectionStatus,
   ControllerSnapshot,
@@ -93,12 +94,11 @@ function createInitialDiagnostics(): RuntimeDiagnostics {
 }
 
 function defaultWsUrl(): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/ws/live`;
+  return resolveWsUrl('/ws/live');
 }
 
 async function defaultFetchHealth() {
-  const res = await fetch('/api/health');
+  const res = await fetch(apiUrl('/api/health'));
   if (!res.ok) {
     throw new Error(`Health check failed with status ${res.status}`);
   }

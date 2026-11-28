@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildAdaptiveTutorMemorySummary,
   createInitialLearningMemoryState,
@@ -37,19 +37,9 @@ import { AppShell } from './components/layout/AppShell.tsx';
 import { supabase } from './lib/supabaseClient.ts';
 import { AuthPage, type AuthViewMode } from './pages/AuthPage.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
-import { GrammarStudioPage } from './pages/GrammarStudioPage.tsx';
-import { HistoryPage } from './pages/HistoryPage.tsx';
 import { LandingPage } from './pages/LandingPage.tsx';
 import { LiveRoomPage } from './pages/LiveRoomPage.tsx';
-import { MistakeMemoryPage } from './pages/MistakeMemoryPage.tsx';
-import { NativeBridgePage } from './pages/NativeBridgePage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
-import { ProgressAnalyticsPage } from './pages/ProgressAnalyticsPage.tsx';
-import { PronunciationLabPage } from './pages/PronunciationLabPage.tsx';
-import { ResearchLabPage } from './pages/ResearchLabPage.tsx';
-import { RoleplayStudioPage } from './pages/RoleplayStudioPage.tsx';
-import { SettingsPage } from './pages/SettingsPage.tsx';
-import { VocabularyVaultPage } from './pages/VocabularyVaultPage.tsx';
 import {
   clearLocalLearningMemory,
   loadLocalLearningMemory,
@@ -82,11 +72,43 @@ import {
   saveRemoteResearchParticipant,
 } from './research/researchClient.ts';
 import {
+  clearResearchLabStorage,
   createInitialResearchLabStore,
   loadResearchLabStore,
   saveResearchLabStore,
   type LocalResearchLabStore,
 } from './research/researchStorage.ts';
+
+const GrammarStudioPage = lazy(() =>
+  import('./pages/GrammarStudioPage.tsx').then((m) => ({ default: m.GrammarStudioPage }))
+);
+const HistoryPage = lazy(() =>
+  import('./pages/HistoryPage.tsx').then((m) => ({ default: m.HistoryPage }))
+);
+const MistakeMemoryPage = lazy(() =>
+  import('./pages/MistakeMemoryPage.tsx').then((m) => ({ default: m.MistakeMemoryPage }))
+);
+const NativeBridgePage = lazy(() =>
+  import('./pages/NativeBridgePage.tsx').then((m) => ({ default: m.NativeBridgePage }))
+);
+const ProgressAnalyticsPage = lazy(() =>
+  import('./pages/ProgressAnalyticsPage.tsx').then((m) => ({ default: m.ProgressAnalyticsPage }))
+);
+const PronunciationLabPage = lazy(() =>
+  import('./pages/PronunciationLabPage.tsx').then((m) => ({ default: m.PronunciationLabPage }))
+);
+const ResearchLabPage = lazy(() =>
+  import('./pages/ResearchLabPage.tsx').then((m) => ({ default: m.ResearchLabPage }))
+);
+const RoleplayStudioPage = lazy(() =>
+  import('./pages/RoleplayStudioPage.tsx').then((m) => ({ default: m.RoleplayStudioPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage }))
+);
+const VocabularyVaultPage = lazy(() =>
+  import('./pages/VocabularyVaultPage.tsx').then((m) => ({ default: m.VocabularyVaultPage }))
+);
 import {
   appendGenuineObservation,
   attachFeedbackToSession,
@@ -945,16 +967,19 @@ export default function App() {
       clearLocalLearningMemory();
       clearE4PracticeStorage();
       clearE5AdaptiveStorage();
+      clearResearchLabStorage();
       sessionStorage.removeItem(GUEST_SESSION_KEY);
       if (supabase) {
         await supabase.auth.signOut().catch(() => undefined);
       }
       setSession(null);
       setAuthStatus('unauthenticated');
+      setIsAuthorizedResearcher(false);
       setMemory(createInitialMemoryState());
       setLearningMemory(createInitialLearningMemoryState());
       setE4PracticeMemory(createInitialE4PracticeState());
       setE5AdaptiveMemory(createInitialE5AdaptiveState());
+      setResearchStore(createInitialResearchLabStore());
       activeRoleplayRef.current = null;
       setRoute('landing');
       return res.message;
@@ -1166,6 +1191,14 @@ export default function App() {
           onCopyDiagnostics={() => controllerRef.current?.buildDiagnosticReport() ?? '{}'}
         />
       )}
+
+      <Suspense
+        fallback={
+          <div className="flex min-h-[260px] items-center justify-center text-sm text-[#657080]">
+            Loading module...
+          </div>
+        }
+      >
 
       {route === 'roleplay' && (
         <RoleplayStudioPage
@@ -1604,6 +1637,7 @@ export default function App() {
           onDeleteAccount={handleDeleteAccount}
         />
       )}
+      </Suspense>
     </AppShell>
   );
 }

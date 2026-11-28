@@ -35,9 +35,47 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function sendJson(res, statusCode, body) {
-  res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+function sendJson(res, statusCode, body, extraHeaders = {}) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    ...extraHeaders,
+  });
   res.end(JSON.stringify(body));
+}
+
+function parseAllowedOrigins() {
+  const raw = (process.env.ALLOWED_ORIGINS || process.env.CORS_ORIGIN || '').trim();
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
+function resolveCorsHeaders(req, allowedOrigins) {
+  const origin = typeof req.headers?.origin === 'string' ? req.headers.origin.replace(/\/+$/, '') : '';
+  if (!origin || allowedOrigins.length === 0) return {};
+  if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+    return {
+      'Access-Control-Allow-Origin': allowedOrigins.includes('*') ? '*' : origin,
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      Vary: 'Origin',
+    };
+  }
+  return {};
+}
+
+function isOriginPermitted(req, allowedOrigins) {
+  if (allowedOrigins.length === 0 || allowedOrigins.includes('*')) return true;
+  const origin = typeof req.headers?.origin === 'string' ? req.headers.origin.replace(/\/+$/, '') : '';
+  if (!origin) return true; // Non-browser clients / health checks
+  const host = typeof req.headers?.host === 'string' ? req.headers.host : '';
+  if (host && (origin === `http://${host}` || origin === `https://${host}`)) {
+    return true;
+  }
+  return allowedOrigins.includes(origin);
 }
 
 async function readJsonBody(req, maxBytes = MAX_HTTP_BODY_BYTES) {
@@ -74,7 +112,7 @@ async function readSdkVersion() {
 async function tryServeStatic(reqPath, res) {
   const safePath = reqPath === '/' ? '/index.html' : reqPath.split('?')[0];
   const resolved = path.normalize(path.join(DIST_DIR, safePath));
-  if (!resolved.startsWith(DIST_DIR)) {
+  if (resolved !== DIST_DIR && !resolved.startsWith(DIST_DIR + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return true;
@@ -84,7 +122,14 @@ async function tryServeStatic(reqPath, res) {
     if (!stat.isFile()) return false;
     const ext = path.extname(resolved).toLowerCase();
     const content = await fs.readFile(resolved);
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    const cacheControl =
+      ext === '.html' ? 'no-cache, no-store, must-revalidate' : 'public, max-age=31536000, immutable';
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Cache-Control': cacheControl,
+    });
     res.end(content);
     return true;
   } catch {
@@ -93,7 +138,7 @@ async function tryServeStatic(reqPath, res) {
 }
 
 export async function createAppServer({
-  host = '127.0.0.1',
+  host = null,
   port = null,
   authHelper = null,
   educationalAnalyzer = null,
@@ -103,7 +148,10 @@ export async function createAppServer({
   studyAssessmentService = null,
 } = {}) {
   const env = loadEnvironment();
+  const listenHost =
+    host ?? (process.env.HOST?.trim() || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'));
   const listenPort = port ?? env.port;
+  const allowedOrigins = parseAllowedOrigins();
   const sdkVersion = await readSdkVersion();
   const activeBridges = new Set();
   const auth = authHelper ?? createSupabaseAuthHelper();
@@ -140,6 +188,26 @@ export async function createAppServer({
   const server = http.createServer(async (req, res) => {
     const method = (req.method || 'GET').toUpperCase();
     const urlPath = (req.url || '/').split('?')[0];
+
+    const corsHeaders = resolveCorsHeaders(req, allowedOrigins);
+    for (const [hdrKey, hdrVal] of Object.entries(corsHeaders)) {
+      res.setHeader(hdrKey, hdrVal);
+    }
+
+    if (method === 'OPTIONS') {
+      if (allowedOrigins.length > 0 && !isOriginPermitted(req, allowedOrigins)) {
+        sendJson(res, 403, { code: 'FORBIDDEN_ORIGIN', error: 'Origin not allowed.' });
+        return;
+      }
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (urlPath.startsWith('/api/') && !isOriginPermitted(req, allowedOrigins)) {
+      sendJson(res, 403, { code: 'FORBIDDEN_ORIGIN', error: 'Origin not allowed.' });
+      return;
+    }
 
     try {
       if (urlPath === '/api/health' && method === 'GET') {
@@ -627,6 +695,11 @@ export async function createAppServer({
       socket.destroy();
       return;
     }
+    if (!isOriginPermitted(request, allowedOrigins)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     if (activeBridges.size >= MAX_CONCURRENT_SESSIONS) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
@@ -710,7 +783,7 @@ export async function createAppServer({
     };
     server.once('error', onError);
     server.once('listening', onListening);
-    server.listen(listenPort, host);
+    server.listen(listenPort, listenHost);
   });
 
   const closeAll = async () => {
@@ -722,7 +795,7 @@ export async function createAppServer({
     await new Promise((resolve) => server.close(resolve));
   };
 
-  return { server, wss, port: actualPort, host, closeAll };
+  return { server, wss, port: actualPort, host: listenHost, closeAll };
 }
 
 const isMain =

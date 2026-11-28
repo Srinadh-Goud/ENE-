@@ -57,6 +57,14 @@ export function saveResearchLabStore(store: LocalResearchLabStore): void {
   }
 }
 
+export function clearResearchLabStorage(): void {
+  try {
+    localStorage.removeItem(E7_RESEARCH_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 export function enrollStudyParticipant(
   store: LocalResearchLabStore,
   consent: {

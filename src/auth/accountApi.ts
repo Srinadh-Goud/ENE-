@@ -3,6 +3,7 @@ import type { LearningMemoryState } from '../learning/types.ts';
 import type { E4PracticeMemoryState } from '../practice/types.ts';
 import type { E5AdaptiveMemoryState } from '../roleplay/types.ts';
 import type { DateRangeFilter, UnifiedProgressSummary } from '../../shared/learnerAnalytics.mjs';
+import { apiUrl } from '../lib/runtimeConfig.ts';
 import {
   generatePseudonymousParticipantId,
   type LearnerMemoryState,
@@ -23,7 +24,7 @@ async function authFetch(url: string, accessToken: string, init: RequestInit = {
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetch(apiUrl(url), { ...init, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed with status ${res.status}`);

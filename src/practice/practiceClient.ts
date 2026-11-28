@@ -1,3 +1,4 @@
+import { apiUrl } from '../lib/runtimeConfig.ts';
 import type { BilingualModeId, NativeBridgeTranslationResult } from './types.ts';
 
 export async function translateNativeThought(params: {
@@ -16,7 +17,7 @@ export async function translateNativeThought(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.accessToken) headers.Authorization = `Bearer ${params.accessToken}`;
 
-  const res = await fetch('/api/practice/bridge-translate', {
+  const res = await fetch(apiUrl('/api/practice/bridge-translate'), {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -56,7 +57,7 @@ export async function evaluateBridgeSpeakingAttempt(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.accessToken) headers.Authorization = `Bearer ${params.accessToken}`;
 
-  const res = await fetch('/api/practice/bridge-evaluate', {
+  const res = await fetch(apiUrl('/api/practice/bridge-evaluate'), {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -92,7 +93,7 @@ export async function transcribePracticeAudio(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.accessToken) headers.Authorization = `Bearer ${params.accessToken}`;
 
-  const res = await fetch('/api/practice/transcribe-audio', {
+  const res = await fetch(apiUrl('/api/practice/transcribe-audio'), {
     method: 'POST',
     headers,
     body: JSON.stringify({

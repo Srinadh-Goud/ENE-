@@ -1,3 +1,4 @@
+import { apiUrl } from '../lib/runtimeConfig.ts';
 import type { GrammarExerciseItem } from './types.ts';
 
 export async function generatePersonalizedGrammarExercises(params: {
@@ -16,7 +17,7 @@ export async function generatePersonalizedGrammarExercises(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.accessToken) headers.Authorization = `Bearer ${params.accessToken}`;
 
-  const res = await fetch('/api/learning/exercises/generate', {
+  const res = await fetch(apiUrl('/api/learning/exercises/generate'), {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -54,7 +55,7 @@ export async function evaluateWrittenGrammarResponse(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.accessToken) headers.Authorization = `Bearer ${params.accessToken}`;
 
-  const res = await fetch('/api/learning/exercises/evaluate', {
+  const res = await fetch(apiUrl('/api/learning/exercises/evaluate'), {
     method: 'POST',
     headers,
     body: JSON.stringify({

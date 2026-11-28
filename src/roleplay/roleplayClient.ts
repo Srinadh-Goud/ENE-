@@ -1,4 +1,5 @@
 import type { DifficultyLevelId, RoleplayScenario } from '../../shared/roleplayAndAdaptive.d.mts';
+import { apiUrl } from '../lib/runtimeConfig.ts';
 
 export async function generateCustomRoleplayScenario(params: {
   situationDescription: string;
@@ -16,7 +17,7 @@ export async function generateCustomRoleplayScenario(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.accessToken) headers.Authorization = `Bearer ${params.accessToken}`;
 
-  const res = await fetch('/api/roleplay/custom-scenario', {
+  const res = await fetch(apiUrl('/api/roleplay/custom-scenario'), {
     method: 'POST',
     headers,
     body: JSON.stringify({

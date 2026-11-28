@@ -40,6 +40,8 @@ export function sanitizeErrorMessage(err) {
   const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err ?? 'Unknown error');
   return raw
     .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[REDACTED_API_KEY]')
+    .replace(/sb_(?:secret|publishable)_[0-9A-Za-z\-_]{8,}/g, '[REDACTED_SUPABASE_KEY]')
+    .replace(/eyJ[0-9A-Za-z\-_]+\.[0-9A-Za-z\-_]+\.[0-9A-Za-z\-_]+/g, '[REDACTED_JWT]')
     .replace(/([?&](?:key|access_token)=)[^&\s]+/gi, '$1[REDACTED]')
     .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, '$1[REDACTED]');
 }
